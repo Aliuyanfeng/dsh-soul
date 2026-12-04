@@ -65,7 +65,7 @@ window.__ModuleLoader__.load({
     // -------------------------------------------------------------------------
 
     const NS = 'soul'
-    const VERSION = '0.16.2'
+    const VERSION = '0.16.3'
 
     // -------------------------------------------------------------------------
     // UI-локаль и ru-представление встроенных пресетов (t26)
@@ -1223,39 +1223,40 @@ window.__ModuleLoader__.load({
       '.soul-field-warn{margin-top:6px;color:var(--dsw-alias-state-warn-primary);font-size:12px;line-height:18px}',
       // 允许换行、不裁切。
       //
-      // 为什么必须改容器（而不只是放宽 max-width）：
+      // 为什么容器必须让文字换行（而不只是放宽 max-width）：
       // · white-space:nowrap 让整串强制一行 —— 输入框左侧空间有限，必然溢出；
-      // · overflow:hidden 把溢出部分**直接裁掉** —— 这就是「展示不全」的直接原因；
-      // · inline-flex + align-items:center 在多行时也对不齐。
+      // · overflow:hidden 把溢出部分**直接裁掉** —— 这就是「展示不全」的直接原因。
       //
       // max-width:min(100%, 22em) 给个上限：太长的自定义预设名不至于把整条输入框撑开。
-      // overflow:hidden 是**扫光特效的裁切边界**，不能去掉：
-      // 扫光（::before）从 translateX(100%) 扫到 translateX(-100%)，两端都会超出按钮。
       //
-      // ⚠️ 0.9.0-g 为了让文字完整显示曾把它去掉 —— 结果特效溢出到按钮外面。
-      // 两者并不真正冲突：文字现在允许换行且有 max-width 上限，**不会溢出**内容盒；
-      // 真正溢出的只有扫光伪元素。所以 overflow:hidden 裁的是扫光，不裁文字。
-      '.soul-quick-toggle{position:relative;isolation:isolate;display:inline-flex;align-items:center;flex-wrap:wrap;gap:2px 6px;min-height:28px;max-width:min(100%,22em);overflow:hidden;padding:4px 10px;border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:18px;cursor:pointer;white-space:normal}',
-      '.soul-quick-toggle:hover{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}',
-      '.soul-quick-toggle[data-enabled="true"]{color:var(--dsw-alias-brand-primary)}',
-      '.soul-quick-toggle[data-enabled="true"]:hover{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary);box-shadow:0 0 0 2px color-mix(in srgb,var(--dsw-alias-state-error-primary) 18%,transparent)}',
-      '.soul-quick-toggle[data-enabled="false"]:hover{border-color:var(--dsw-alias-state-success-primary);color:var(--dsw-alias-state-success-primary);box-shadow:0 0 0 2px color-mix(in srgb,var(--dsw-alias-state-success-primary) 18%,transparent)}',
-      '.soul-quick-toggle[data-enabled="true"]:hover::before{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 24%,transparent);animation:soul-toggle-red-sweep .55s ease-out both}',
-      '.soul-quick-toggle[data-enabled="false"]:hover::before{background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 24%,transparent);animation:soul-toggle-green-sweep .55s ease-out both}',
-      '.soul-quick-toggle::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;transform:translateX(100%)}',
-      '.soul-quick-toggle > *{position:relative;z-index:1}',
-      '.soul-quick-toggle-dot{width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:var(--dsw-alias-label-tertiary)}',
+      // 视觉规格与宿主输入框左侧的权限下拉（ui-permission-presets 的
+      // PermissionSelect .trigger）**逐条对齐**：无描边、28px 高、13/20 字号行高、
+      // 500 字重、次要色文字、左 8 右 4 内边距、radius-sm 圆角；hover 只换底色
+      // （interactive-bg-hover），键盘聚焦用宿主同一条焦点环表达式。
+      //
+      // 为什么去掉描边与扫光：同一排的 + / 权限 / 计划都是**无边框透明按钮**，
+      // 只有底色变化。带 0.5px 描边 + 红/绿扫光的按钮夹在中间，一眼就是「别的东西」。
+      // 也不写 font-family / 不再用 font:inherit —— 宿主那个 chip 就没设字体族，
+      // 用的是按钮默认字体；`inherit` 反而会把它拉开成正文的字体。
+      //
+      // 保留的：宽度上限（自建预设名最长 30 字，不限宽会撑破输入框）与允许换行
+      // （窄容器下宁可两行，也不要省略号 —— 0.9.0-g 的诉求）。
+      '.soul-quick-toggle{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0;max-width:min(100%,22em);min-height:28px;padding:0 4px 0 8px;border:none;border-radius:var(--dsw-radius-sm);outline:none;background:transparent;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:20px;font-weight:500;cursor:pointer;white-space:normal}',
+      '.soul-quick-toggle:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}',
+      '.soul-quick-toggle:focus-visible{box-shadow:0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary))}',
+      '.soul-quick-toggle:disabled{cursor:wait;opacity:.6}',
+      // 圆点的左右各留 3.5px：宿主 chip 的图标槽是 14px（左内边距 8 + 图标 + 间距 4），
+      // 7px 的圆点居中放进去后，文字起点同样是 26px —— 两个 chip 的字才能在视觉上对齐。
+      '.soul-quick-toggle-dot{width:7px;height:7px;flex:0 0 7px;margin:0 3.5px;border-radius:50%;background:var(--dsw-alias-label-tertiary)}',
       '.soul-quick-toggle[data-enabled="true"] .soul-quick-toggle-dot{background:var(--dsw-alias-state-success-primary);animation:soul-status-pulse 1.8s ease-in-out infinite}',
-      // 保存失败：小圆点转红并停止脉冲（按钮文案不变，故必须靠颜色 + title/aria-label 反馈）
+      // 保存失败：文字转红（这个按钮本来就没描边），小圆点转红并停止脉冲
+      // （按钮文案不变，故必须靠颜色 + title/aria-label 反馈）
       // 注意：--dsw-alias-label-error **在宿主主题里不存在**（实测 var() 回退成继承色＝黑），
       // 宿主表达错误色统一用 --dsw-alias-state-error-primary，这里一并纠正。
-      '.soul-quick-toggle[data-failed="true"]{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}',
+      '.soul-quick-toggle[data-failed="true"]{color:var(--dsw-alias-state-error-primary)}',
       '.soul-quick-toggle[data-failed="true"] .soul-quick-toggle-dot{background:var(--dsw-alias-state-error-primary);animation:none}',
-      '.soul-quick-toggle:disabled{cursor:wait;opacity:.6}',
-      '@keyframes soul-toggle-red-sweep{from{transform:translateX(100%)}to{transform:translateX(-100%)}}',
-      '@keyframes soul-toggle-green-sweep{from{transform:translateX(100%)}to{transform:translateX(-100%)}}',
       '@keyframes soul-status-pulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--dsw-alias-state-success-primary) 35%,transparent);opacity:.75}50%{box-shadow:0 0 0 4px color-mix(in srgb,var(--dsw-alias-state-success-primary) 0%,transparent);opacity:1}}',
-      '@media (prefers-reduced-motion:reduce){.soul-quick-toggle[data-enabled="true"] .soul-quick-toggle-dot{animation:none}.soul-quick-toggle[data-enabled="true"]:hover::before,.soul-quick-toggle[data-enabled="false"]:hover::before{animation:none;transform:none}}',
+      '@media (prefers-reduced-motion:reduce){.soul-quick-toggle[data-enabled="true"] .soul-quick-toggle-dot{animation:none}}',
       // 快捷开关里追加的人设名（B）：同样单行省略，避免把底栏撑宽
       '.soul-quick-toggle-name{min-width:0;opacity:.85;overflow-wrap:anywhere}',
       // 来源层级标签（全局 / 工作区 / 本会话覆盖）：次要色小字，与人设名分开 ——

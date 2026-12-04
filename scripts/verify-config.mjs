@@ -4506,37 +4506,54 @@ check('0.9.0-j 会话卡牌：插画铺满整张卡，卡上无下方文字', ()
   assert.match(veil, /background/, '插画遮罩必须有背景（插画铺满后压图文字要靠它保证对比度）')
 })
 
-check('0.9.0-i 快捷开关：扫光特效必须被裁在按钮内', () => {
-  // 扫光（::before）从 translateX(100%) 扫到 translateX(-100%) —— 两端都超出按钮。
-  // 靠按钮的 overflow:hidden 裁住。
+check('输入框快捷开关：视觉与宿主权限 chip 一致', () => {
+  // 用户诉求：「输入框底部的个性化已启用，样式和左侧宿主权限样式统一，
+  // 比如边框、字体颜色、大小、字体样式等等」。
   //
-  // ⚠️ 0.9.0-g 为让文字完整显示把 overflow:hidden 去掉了（副作用：特效溢出到按钮外）。
-  // 两者并不真冲突：文字现在允许换行且有 max-width 上限，**不溢出**内容盒；
-  // 真正溢出的只有扫光伪元素。所以 overflow:hidden 裁的是扫光，不是文字。
+  // 对照物是宿主输入框左侧的权限下拉 ——
+  // packages/client/ui-permission-presets/src/client/PermissionSelect.module.css 的 .trigger：
+  //   display:inline-flex / align-items:center / gap:4px / height:28px
+  //   padding:0 4px 0 8px / border:none / border-radius:var(--dsw-radius-sm)
+  //   background:transparent / color:var(--dsw-alias-label-secondary)
+  //   font-size:13px / line-height:20px / font-weight:500
+  //   hover:background var(--dsw-alias-interactive-bg-hover)
+  // 这些值在此**写死**是因为插件与宿主是两个独立的 checkout，测试跑的时候读不到
+  // 宿主源码；宿主那边调了样式，这条断言就该跟着改一次。
   const cssBlock = clientCode.match(/const css = \[([\s\S]*?)\]\.join/)?.[1] ?? ''
   const toggle = cssBlock.match(/\.soul-quick-toggle\{([^}]*)\}/)?.[1] ?? ''
   assert.ok(toggle !== '', '找不到 .soul-quick-toggle 规则')
-  assert.match(
-    toggle,
-    /overflow:hidden/,
-    '快捷开关必须有 overflow:hidden —— 扫光（translateX ±100%）靠它裁在按钮内'
-  )
-  // 但**不能**因此回到「强制单行 + 限死宽度」：文字仍要能换行显示
+  assert.match(toggle, /border:none/, '快捷开关不得有描边（宿主那一排 chip 都是无边框按钮）')
   assert.equal(
-    /white-space:nowrap/.test(toggle),
+    /settings-card-stroke/.test(toggle),
     false,
-    '快捷开关不得 white-space:nowrap —— 窄空间里必须允许换行'
+    '快捷开关不得再用卡片描边 token —— 那是「另一个东西」的视觉'
   )
+  assert.match(toggle, /min-height:28px/, '快捷开关高度须与宿主 chip 的 28px 对齐')
+  assert.match(toggle, /padding:0 4px 0 8px/, '内边距须与宿主 chip 一致（左 8 视觉对齐、右 4 收口）')
+  assert.match(toggle, /font-size:13px/, '字号须与宿主 chip 的 13px 一致')
+  assert.match(toggle, /line-height:20px/, '行高须与宿主 chip 的 20px 一致')
+  assert.match(toggle, /font-weight:500/, '字重须与宿主 chip 的 500 一致')
   assert.match(
     toggle,
-    /max-width:min\(100%,\s*22em\)/,
-    '快捷开关必须有宽度上限（否则长预设名撑破输入框）'
+    /color:var\(--dsw-alias-label-secondary\)/,
+    '文字色须与宿主 chip 一致（label-secondary，不随开关状态换色）'
   )
-  // 扫光必须存在且是位移动画（若换成别的实现，overflow 的必要性就要重新评估）
+  // 宿主那个 chip 不设字体族（吃按钮默认字体）。这里写 font:inherit 会把它换成
+  // 正文的字体族，视觉上就「不是同一套字」了。
+  assert.equal(/font:inherit/.test(toggle), false, '不得用 font:inherit —— 宿主 chip 用的是按钮默认字体')
+  // hover 只有底色变化（宿主同款），不许再挂红/绿扫光与配色变化
   assert.match(
     cssBlock,
-    /@keyframes soul-toggle-red-sweep\{from\{transform:translateX\(100%\)\}to\{transform:translateX\(-100%\)\}\}/,
-    '扫光动画应保持位移实现（两端溢出，靠 overflow 裁）'
+    /\.soul-quick-toggle:hover:not\(:disabled\)\{background:var\(--dsw-alias-interactive-bg-hover\)\}/,
+    'hover 应只换底色（interactive-bg-hover），与宿主 chip 一致'
+  )
+  for (const gone of ['soul-toggle-red-sweep', 'soul-toggle-green-sweep']) {
+    assert.equal(cssBlock.includes(gone), false, `扫光动画（${gone}）应已移除 —— 宿主 chip 没有这层特效`)
+  }
+  assert.equal(
+    /\.soul-quick-toggle:hover::before|\.soul-quick-toggle\[data-enabled[^\]]*\]:hover::before/.test(cssBlock),
+    false,
+    '不得再保留 hover 扫光伪元素'
   )
 })
 
