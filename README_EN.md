@@ -2,6 +2,8 @@
 
 # dsh-soul
 
+> 💬 **Questions, configuration help, and usage tips belong in [Discussions](https://github.com/Aliuyanfeng/dsh-soul/discussions)**. [Issues](https://github.com/Aliuyanfeng/dsh-soul/issues) are for reproducible bugs and concrete feature requests only.
+
 [![Listed on dsh-plugin.org](https://dsh-plugin.org/badges/listed.svg)](https://dsh-plugin.org/plugins/aliuyanfeng/dsh-soul)
 [![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/Aliuyanfeng/badge.svg)](https://hub.xerj.org/contributors/Aliuyanfeng)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)

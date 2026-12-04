@@ -2,6 +2,8 @@
 
 [简体中文](./README.md) | [English](./README_EN.md)
 
+> 💬 **使用疑问、配置交流、经验分享请到 [Discussions](https://github.com/Aliuyanfeng/dsh-soul/discussions)**；[Issues](https://github.com/Aliuyanfeng/dsh-soul/issues) 仅用于可复现的问题与明确的功能请求。
+
 [![Listed on dsh-plugin.org](https://dsh-plugin.org/badges/listed.svg)](https://dsh-plugin.org/plugins/aliuyanfeng/dsh-soul)
 [![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/Aliuyanfeng/badge.svg)](https://hub.xerj.org/contributors/Aliuyanfeng)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
