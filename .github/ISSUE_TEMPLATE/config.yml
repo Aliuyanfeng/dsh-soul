@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💬 使用讨论 / Usage Discussion
+    url: https://github.com/Aliuyanfeng/dsh-soul/discussions
+    about: 配置疑问、用法交流、想法分享请走 Discussions，Issue 仅用于可复现的问题与明确的功能请求
+  - name: 📖 文档 / Documentation
+    url: https://github.com/Aliuyanfeng/dsh-soul#readme
+    about: 安装、配置项、斜杠命令与安全边界请先查阅 README（另有 README_EN.md）
+  - name: 📋 更新日志 / Changelog
+    url: https://github.com/Aliuyanfeng/dsh-soul/blob/main/RELEASE_NOTES.md
+    about: 升级前请确认行为变更，尤其是配置作用域与确认模式相关改动

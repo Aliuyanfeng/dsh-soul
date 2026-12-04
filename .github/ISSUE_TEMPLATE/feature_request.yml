@@ -1,0 +1,83 @@
+name: ✨ 功能请求
+description: 建议新增能力或改进现有体验
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        欢迎提想法！为了让讨论聚焦，请说明**你遇到的具体场景**，而不只是想要某个功能。
+        dsh-soul 的设计约束是：不打包 DSH 运行时、配置写入保证原子性、界面文案全语种覆盖——涉及这些边界的方案会更容易被接受。
+
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已搜索现有 Issue 与 Discussions，未找到相同建议
+          required: true
+        - label: 我已确认该能力无法通过现有配置项或自定义指令实现
+          required: true
+
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景
+      description: 你在做什么事情时感到不便？请描述具体情境而非抽象需求
+      placeholder: 例如：我在多个工作区维护不同人设，每次切换都要重新……
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的方案
+      description: 你希望它如何工作？如果有交互或配置项的想法，请一并写出
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 你目前如何绕过
+      description: 现在用的是什么替代做法？为什么不理想？
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及模块
+      multiple: true
+      options:
+        - 设置页 UI / 交互
+        - 人设（昵称、职业、介绍）
+        - 回复风格 / 语调
+        - 输出语言 / 界面多语种
+        - 自定义指令
+        - 确认模式与安全边界
+        - 变更审计 / 回滚历史
+        - 输入框光轨（trail）
+        - 侧栏光轨 / 运行指示器
+        - 斜杠命令 /soul
+        - set_persona 工具 / 子代理
+        - 配置作用域（Global / Workspace / Session）
+        - 其他
+    validations:
+      required: true
+
+  - type: dropdown
+    id: breaking
+    attributes:
+      label: 是否可能影响现有行为
+      description: 若你的方案会改变已发布的行为，请选择「是」，便于评估迁移成本
+      options:
+        - 否，纯新增
+        - 是，会改变现有行为
+        - 不确定
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充信息
+      description: 参考实现、其他插件的做法、截图等

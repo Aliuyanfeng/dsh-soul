@@ -1,0 +1,132 @@
+name: 🐛 Bug 报告
+description: 报告可复现的异常行为（报错、界面错乱、配置不生效等）
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！请尽量把下面的信息填完整——dsh-soul 的多数问题都取决于 **DSH 版本**、**插件版本**与**配置作用域**三者的组合，缺一项往往无法定位。
+
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已阅读 README，并确认不是预期行为
+          required: true
+        - label: 我已搜索现有 Issue，未找到相同问题
+          required: true
+        - label: 我已将 dsh-soul 升级到最新版本后复现
+          required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 问题描述
+      description: 实际发生了什么？期望的结果是什么？
+      placeholder: |
+        实际行为：……
+        期望行为：……
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 请写出最小可复现路径，越具体越好
+      placeholder: |
+        1. 打开设置页 → 个性化
+        2. 将「回复风格」改为 …
+        3. 在输入框发送 …
+        4. 观察到 …
+    validations:
+      required: true
+
+  - type: input
+    id: dsh-version
+    attributes:
+      label: DSH 版本
+      description: 可用 `dsh --version` 获取；或提供设置页中显示的宿主版本
+      placeholder: 例如 0.2.2
+    validations:
+      required: true
+
+  - type: input
+    id: plugin-version
+    attributes:
+      label: dsh-soul 版本
+      description: 可用 `npm ls dsh-soul` 或插件管理页查看
+      placeholder: 例如 0.16.3
+    validations:
+      required: true
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: 配置作用域
+      description: 问题出现在哪一级配置上？
+      options:
+        - 全局（Global）
+        - 工作区（Workspace）
+        - 会话（Session）
+        - 不确定 / 未涉及
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 受影响的模块
+      description: 可多选
+      multiple: true
+      options:
+        - 设置页 UI / 布局
+        - 人设（昵称、职业、介绍）
+        - 回复风格 / 语调
+        - 输出语言
+        - 自定义指令
+        - 确认模式（requireToolConfirmation）
+        - 变更审计 / 回滚历史
+        - 输入框光轨（trail）
+        - 侧栏光轨 / 运行指示器
+        - 斜杠命令 /soul
+        - set_persona 工具
+        - 子代理人设继承
+        - 安装 / 升级 / 兼容性
+    validations:
+      required: true
+
+  - type: textarea
+    id: error-output
+    attributes:
+      label: 报错信息或日志
+      description: 控制台报错、`/soul show` 输出、`npm run verify:compat` 结果等。请粘贴纯文本，不要截图代替。
+      render: text
+
+  - type: textarea
+    id: config
+    attributes:
+      label: 相关配置
+      description: |
+        请**先脱敏**（去掉姓名、职业、介绍等个人信息）再粘贴。
+        配置文件位置：`$DSH_HOME/soul-config.json`
+      render: json
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充信息
+      description: 截图、其他插件共存情况、主题等任何可能有帮助的线索
