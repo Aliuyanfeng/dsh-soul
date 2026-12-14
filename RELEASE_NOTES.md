@@ -85,6 +85,74 @@ peerDependencies（DSH 在装载插件前校验，**比较对象是 DSH 运行�
 
 ## 版本历史
 
+### v0.17.0（2026-12-14）
+
+主题是 **跟上 DSH 0.3.0-rc.1**（桌面版已升到这一版）。兼容层一共三处，其中第二处
+顺手挖出一个从 0.2.x 就在静默失效的 bug。
+
+**peer 范围放宽到 0.4 线**
+
+- `@deepseek-ai/dsh-llm` / `@deepseek-ai/dsh-tools` 的上界从 `<0.3.0-0` 改成 `<0.4.0-0`。
+- 宿主的判定是 `semver.satisfies(runtimeVersion, range, { includePrerelease: true })`，
+  `<0.3.0-0` 把 0.3.0-rc.1 挡在门外 —— 装的时候直接判「不兼容」，插件不会被装载。
+- 下界不动（`>=0.1.1-rc.2` / `>=0.1.0-rc.6`）：0.1 / 0.2 线照旧能装，本版改的代码
+  在这两代上都跑得通（见下面两条的实测）。
+
+**修复：`set_persona` 从 0.2.x 起就没注册成功**
+
+- 工具注册前有一道 ABI 门禁，要求 `TOOL_RUNTIME_SCHEDULER` 是 symbol。
+- 实测：0.2.2-rc.5 与 0.3.0-rc.1 的 `@deepseek-ai/dsh-tools` **都不导出这个符号**
+  （0.3.0 连 scheduler 子路径都没有，`exports` 里只有 `.` / `./pipeline`）。
+- 后果：`registerTools` 的回调里直接 throw ⇒ 工具根本注册不上去。而插件其余部分
+  （设置页、斜杠命令、路由、注入）全部正常，界面上看不出异常 ——
+  用户视角只剩「让 Agent 改语气，它不动手」。
+- 现在门禁只校验**真正用到的东西**：`defineTool` 是函数。同一份工具定义
+  （parameters + `output.schema` + `render`）分别用 0.2.2 与 0.3.0 的真实 `defineTool`
+  跑过，注册前检查都过。
+
+**修复：0.3.0 上侧栏会并排出现两个「运行中」**
+
+- 0.2.x 的 ongoing 标记是 `<svg data-state="ongoing">`（`StateDot` 直接画环）。
+- 0.3.0 换成了 `<span data-state="ongoing">` + 两层 span 的 CSS 旋转
+  （primitives 的 `OngoingLoader`，动画相位由 `useOngoingLoaderClock` 按 ref 推）。
+- 我们的四条规则写死了 `svg[data-state="ongoing"]` ⇒ 在 0.3.0 上**一条都不命中**：
+  宿主那个转圈没被藏起来，和我们的行首标记并排，看着像两个指示器。
+- 选择器去掉标签名（`[data-state="ongoing"]`），一条规则覆盖两代实现。
+  C137 新增反向断言：CSS 规则里不得再出现 `svg[data-state`（注释里允许叙述）。
+
+**兼容面清单（对着 0.3.0-rc.1 逐项核过）**
+
+- **服务名**：`tools` / `commands` / `systemPrompt` / `webServer` / `agents` /
+  `workspaceRegistry` / `sessionQuery` 七个 `super(ctx, "<name>")` 都还在。
+- **槽位**：`conversation.input.left` / `.dock` / `.overlay` / `.permission`、
+  `conversation.hero.options`、`conversation.session.header.actions`、`conversation.view`、
+  `settings.section`、`plugins.detail.section`、`sidebar.panellist`、
+  `sidebar.session.row.hover`、`sidebar.workspaces.session.row.action` —— 全部存在，
+  `kind` / `scope` 未变。
+- **主题 token**：插件引用的 42 个 `--dsw-*` 在 0.3.0 主题包里全部有定义（逐个 grep）。
+- **DOM 锚点**：`data-row-key^="session:"`（行）、`data-chat-node-key`（消息）、
+  `--dsh-workspace-indent`（工作区缩进）都在；行结构仍是
+  `[span.slot, span(title), span.rowResting, span.rowActions]`，
+  标题加粗的 `>span:nth-child(2)` 依旧成立。
+- **方法契约**：`webServer.register({kind,path,handler})`、`commands.register`
+  （name / description / handler / `input.hint`，返回 `{kind,text}`）、
+  `systemPrompt.context({name,order,required,interpolate,text})`、
+  `locale.register(ns,dicts)`、slots 注册形状 —— 全部未变。
+- **注入来源**：`kind: 'plugin:dsh-soul'` + `form: 'snapshot'` 仍被会话格式 v4 的
+  来源准入接受（用 0.3.0 的真实 `createUserMessage` 构造过一条）。
+
+**校验**
+
+- `verify-compat --dsh <0.3.0-rc.1 安装目录>`：peer 两条通过、符号齐备、
+  注入来源契约通过 —— 判定用的是宿主自己的 `evaluatePluginCompatibility`，
+  不是我们重写的一份。
+- 全链路 20 个脚本全过（config 190 / client 138 / e2e 152 …）。
+- `verify-compat` 的符号抽查去掉了 `TOOL_RUNTIME_SCHEDULER`：它长期报「缺 1 个符号」，
+  而那正是上面那个工具注册不上的原因。
+- 已知未做：0.3.0 新增了 `settings.section.icon` 槽位，设置导航图标可以不再靠 DOM 打补丁。
+  本版保留旧实现 —— 0.2.x 上没有这个槽位，打补丁是唯一办法，两套并存只会更难维护；
+  等 0.2 线退场再单独换。
+
 ### v0.16.3（2026-12-04）
 
 主题是**输入框左侧那颗按钮终于不再是「另一个东西」**。它叫「个性化已启用」，就贴在宿主

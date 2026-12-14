@@ -65,7 +65,7 @@ window.__ModuleLoader__.load({
     // -------------------------------------------------------------------------
 
     const NS = 'soul'
-    const VERSION = '0.16.3'
+    const VERSION = '0.17.0'
 
     // -------------------------------------------------------------------------
     // UI-локаль и ru-представление встроенных пресетов (t26)
@@ -1283,21 +1283,26 @@ window.__ModuleLoader__.load({
       //   ② 整行 7% wash + 标题加粗 —— 静态，负责扫读
       //   ③ 一圈 1px 流光边框 —— 唯一在动的东西
       //
-      // 宿主那个 14px 的 svg 用 **visibility:hidden** 藏起来：保留它的 16px 占位，
-      // 行内布局不跳。不删 DOM —— 宿主给它挂了 ref（syncSpinner 会把动画相位钉到 0），
-      // 删掉会让那段逻辑指向一个不存在的节点。
+      // 宿主那个「运行中」指示器用 **visibility:hidden** 藏起来：保留它的 16px 占位，
+      // 行内布局不跳。不删 DOM —— 宿主给它挂了 ref，删掉会让那段逻辑指向不存在的节点。
+      //
+      // ⚠️ 选择器**不带标签名**（`[data-state="ongoing"]` 而不是 `svg[data-state="ongoing"]`）：
+      // DSH 0.2.x 那个指示器是 `<svg>`（StateDot 直接画环），0.3.0 换成了
+      // `<span data-state="ongoing">` + 两层 span 的 CSS 旋转（primitives 的 OngoingLoader，
+      // 走 useOngoingLoaderClock）。带 `svg` 前缀的规则在 0.3.0 上**一条都不命中** ——
+      // 宿主的转圈不会被藏起来，我们的标记和它并排出现两个指示器。
       //
       // 全部规则挂在 [data-soul-run="on"] 下；第二个锚点 [data-soul-run-row="on"] 是给
       // 设置页那张对比图的（自身属性，不靠祖先 —— 见 C139 的注释）。
-      '[data-soul-run="on"] [data-row-key^="session:"] svg[data-state="ongoing"],[data-soul-run-row="on"] svg[data-state="ongoing"]{width:16px;height:16px;visibility:hidden}',
-      '[data-soul-run="on"] [data-row-key^="session:"]:has(svg[data-state="ongoing"]),[data-soul-run-row="on"]:has(svg[data-state="ongoing"]){position:relative;background-image:linear-gradient(color-mix(in srgb,var(--soul-trail-color,#679EFE) 7%,transparent),color-mix(in srgb,var(--soul-trail-color,#679EFE) 7%,transparent))}',
-      '[data-soul-run="on"] [data-row-key^="session:"]:has(svg[data-state="ongoing"])>span:nth-child(2),[data-soul-run-row="on"]:has(svg[data-state="ongoing"])>span:nth-child(2){font-weight:600}',
+      '[data-soul-run="on"] [data-row-key^="session:"] [data-state="ongoing"],[data-soul-run-row="on"] [data-state="ongoing"]{width:16px;height:16px;visibility:hidden}',
+      '[data-soul-run="on"] [data-row-key^="session:"]:has([data-state="ongoing"]),[data-soul-run-row="on"]:has([data-state="ongoing"]){position:relative;background-image:linear-gradient(color-mix(in srgb,var(--soul-trail-color,#679EFE) 7%,transparent),color-mix(in srgb,var(--soul-trail-color,#679EFE) 7%,transparent))}',
+      '[data-soul-run="on"] [data-row-key^="session:"]:has([data-state="ongoing"])>span:nth-child(2),[data-soul-run-row="on"]:has([data-state="ongoing"])>span:nth-child(2){font-weight:600}',
       // —— 行首标记 ——
       //
       // 形状与动画都从两个变量来，所以「换形状」只是换变量，规则只有一条。
       // 用伪元素而不是 svg 自己的 background：SVG 根元素上画背景在浏览器间行为不一致，
       // 伪元素则是纯粹的 CSS 盒，可控。位置对齐宿主的缩进（工作区嵌套会变）。
-      '[data-soul-run="on"] [data-row-key^="session:"]:has(svg[data-state="ongoing"])::before,[data-soul-run-row="on"]:has(svg[data-state="ongoing"])::before{content:"";position:absolute;inset-inline-start:calc(8px + var(--dsh-workspace-indent,0px));inset-block-start:0;inset-block-end:0;width:16px;height:16px;margin-block:auto;background-color:var(--soul-trail-color,#679EFE);filter:drop-shadow(0 0 4px color-mix(in srgb,var(--soul-trail-color,#679EFE) 55%,transparent));-webkit-mask-image:var(--soul-run-mask);mask-image:var(--soul-run-mask);-webkit-mask-size:contain;mask-size:contain;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center;pointer-events:none;animation:var(--soul-run-mark-anim)}',
+      '[data-soul-run="on"] [data-row-key^="session:"]:has([data-state="ongoing"])::before,[data-soul-run-row="on"]:has([data-state="ongoing"])::before{content:"";position:absolute;inset-inline-start:calc(8px + var(--dsh-workspace-indent,0px));inset-block-start:0;inset-block-end:0;width:16px;height:16px;margin-block:auto;background-color:var(--soul-trail-color,#679EFE);filter:drop-shadow(0 0 4px color-mix(in srgb,var(--soul-trail-color,#679EFE) 55%,transparent));-webkit-mask-image:var(--soul-run-mask);mask-image:var(--soul-run-mask);-webkit-mask-size:contain;mask-size:contain;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center;pointer-events:none;animation:var(--soul-run-mark-anim)}',
       // 形状定义：默认 arc（宿主原样就是缺口环，选它等于「放大 + 染色」）。
       ':root{--soul-run-mask:url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2016%2016%27%3E%3Ccircle%20cx=%278%27%20cy=%278%27%20r=%276.5%27%20fill=%27none%27%20stroke=%27%23fff%27%20stroke-width=%272%27%20stroke-dasharray=%2730%2011%27%20stroke-linecap=%27round%27/%3E%3C/svg%3E");--soul-run-mark-anim:soul-run-mark-spin 1.5s linear infinite}',
       ':root[data-soul-run-shape="ring"]{--soul-run-mask:url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2016%2016%27%3E%3Ccircle%20cx=%278%27%20cy=%278%27%20r=%276.5%27%20fill=%27none%27%20stroke=%27%23fff%27%20stroke-width=%272%27/%3E%3C/svg%3E");--soul-run-mark-anim:soul-run-mark-pulse 1.6s ease-in-out infinite}',
@@ -1309,10 +1314,10 @@ window.__ModuleLoader__.load({
       '@keyframes soul-run-mark-dot{0%,100%{transform:scale(.72);opacity:.55}50%{transform:scale(1);opacity:1}}',
       // —— 流光边框（用 ::after，::before 让给标记）——
       '@property --soul-run-angle{syntax:"<angle>";inherits:false;initial-value:0deg}',
-      '@supports (mask-composite:exclude){[data-soul-run="on"] [data-row-key^="session:"]:has(svg[data-state="ongoing"])::after,[data-soul-run-row="on"]:has(svg[data-state="ongoing"])::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;background:conic-gradient(from var(--soul-run-angle),transparent 0deg,color-mix(in srgb,var(--soul-trail-color,#679EFE) 35%,transparent) 46deg,var(--soul-trail-color,#679EFE) 74deg,color-mix(in srgb,var(--soul-trail-color,#679EFE) 35%,transparent) 102deg,transparent 148deg);-webkit-mask:linear-gradient(rgb(0 0 0) 0 0) content-box,linear-gradient(rgb(0 0 0) 0 0);-webkit-mask-composite:xor;mask:linear-gradient(rgb(0 0 0) 0 0) content-box,linear-gradient(rgb(0 0 0) 0 0);mask-composite:exclude;animation:soul-run-orbit var(--soul-run-duration,4.8s) linear infinite}}',
+      '@supports (mask-composite:exclude){[data-soul-run="on"] [data-row-key^="session:"]:has([data-state="ongoing"])::after,[data-soul-run-row="on"]:has([data-state="ongoing"])::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;background:conic-gradient(from var(--soul-run-angle),transparent 0deg,color-mix(in srgb,var(--soul-trail-color,#679EFE) 35%,transparent) 46deg,var(--soul-trail-color,#679EFE) 74deg,color-mix(in srgb,var(--soul-trail-color,#679EFE) 35%,transparent) 102deg,transparent 148deg);-webkit-mask:linear-gradient(rgb(0 0 0) 0 0) content-box,linear-gradient(rgb(0 0 0) 0 0);-webkit-mask-composite:xor;mask:linear-gradient(rgb(0 0 0) 0 0) content-box,linear-gradient(rgb(0 0 0) 0 0);mask-composite:exclude;animation:soul-run-orbit var(--soul-run-duration,4.8s) linear infinite}}',
       '@keyframes soul-run-orbit{to{--soul-run-angle:360deg}}',
       // 减少动态效果：标记停、边框改成整圈淡描边（仍看得出「在跑」）。
-      '@media (prefers-reduced-motion:reduce){[data-soul-run="on"] [data-row-key^="session:"]:has(svg[data-state="ongoing"])::before,[data-soul-run-row="on"]:has(svg[data-state="ongoing"])::before{animation:none;opacity:1}[data-soul-run="on"] [data-row-key^="session:"]:has(svg[data-state="ongoing"])::after,[data-soul-run-row="on"]:has(svg[data-state="ongoing"])::after{animation:none;background-image:none;background-color:color-mix(in srgb,var(--soul-trail-color,#679EFE) 55%,transparent)}}',
+      '@media (prefers-reduced-motion:reduce){[data-soul-run="on"] [data-row-key^="session:"]:has([data-state="ongoing"])::before,[data-soul-run-row="on"]:has([data-state="ongoing"])::before{animation:none;opacity:1}[data-soul-run="on"] [data-row-key^="session:"]:has([data-state="ongoing"])::after,[data-soul-run-row="on"]:has([data-state="ongoing"])::after{animation:none;background-image:none;background-color:color-mix(in srgb,var(--soul-trail-color,#679EFE) 55%,transparent)}}',
       // 侧栏会话行 hover 面具徽标（0.9.0-ab）：与行内其它 hover 按钮对齐
       '.soul-sidebar-persona-badge{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;color:var(--dsw-alias-label-tertiary)}',
       '.soul-sidebar-persona-badge-icon{display:block}',
@@ -12216,7 +12221,7 @@ ${t('personas.saveExcludes')}`
     // 开关前后对比：左「关」右「开」，两行都是真实渲染。
     //
     // **不复制一份预览专用样式**：开的一侧容器带 data-soul-run="on"，里面就是
-    // [data-row-key^="session:"] + svg[data-state="ongoing"]，侧栏那四条规则会原样命中；
+    // [data-row-key^="session:"] + [data-state="ongoing"]，侧栏那四条规则会原样命中；
     // 关的一侧不加属性，于是什么都不发生 —— 这就是宿主原样的近似（环由本地骨架画成灰色）。
     // 颜色与速度从 props 来（本地色 + 当前档位），不读 :root —— 全局那份要等落盘，会慢半拍。
     // 生图提示词：把「尺寸 / 大小 / 风格 / 这个助手是什么」拼成一段给生图模型的话。

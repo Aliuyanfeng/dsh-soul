@@ -5437,13 +5437,18 @@ async function requestToolApproval(ctx, exec, changes) {
 // ==================== Agent 可调用工具 ====================
 
 // tools 是可选 host 服务且 ABI 版本敏感（同 dsh-share-page 的守卫）。
-// 动态 import + 守卫：@deepseek-ai/dsh-tools 不可解析或旧 ABI（缺 TOOL_RUNTIME_SCHEDULER
-// symbol）时跳过工具注册——插件照常激活，Web UI / 命令 / 路由不受影响。
+// 动态 import + 守卫：@deepseek-ai/dsh-tools 不可解析或缺 defineTool 时跳过工具注册——
+// 插件照常激活，Web UI / 命令 / 路由不受影响。
+//
+// ⚠️ 门禁只认**真正用到的东西**（defineTool）。此前守的是 `TOOL_RUNTIME_SCHEDULER`
+// 是 symbol —— 而 0.2.2 与 0.3.0-rc.1 的 dsh-tools **都没有这个导出**（0.3.0 连
+// scheduler 子路径都没有），于是这个门禁在真实运行时必然抛错：set_persona 从 0.2.x
+// 起就没注册成功过，只是没人从「Agent 能调哪些工具」里发现。契约见 RELEASE_NOTES v0.17.0。
 function registerTools(ctx) {
   ctx.inject(['tools'], (toolsCtx) => {
-    import('@deepseek-ai/dsh-tools').then(({ defineTool, TOOL_RUNTIME_SCHEDULER }) => {
-      if (typeof TOOL_RUNTIME_SCHEDULER !== 'symbol') {
-        throw new Error('dsh-soul: resolved @deepseek-ai/dsh-tools lacks TOOL_RUNTIME_SCHEDULER — requires ^0.1.0-rc.6')
+    import('@deepseek-ai/dsh-tools').then(({ defineTool }) => {
+      if (typeof defineTool !== 'function') {
+        throw new Error('dsh-soul: resolved @deepseek-ai/dsh-tools lacks defineTool — requires >=0.1.0-rc.6')
       }
       toolsCtx.tools.register(defineTool({
         name: 'set_persona',

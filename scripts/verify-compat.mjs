@@ -267,7 +267,10 @@ async function main() {
   let symbolMissing = 0
   const audits = [
     ['@deepseek-ai/dsh-llm', ['createUserMessage']],
-    ['@deepseek-ai/dsh-tools', ['defineTool', 'TOOL_RUNTIME_SCHEDULER']]
+    // 只列插件真正 import 的导出。曾把 `TOOL_RUNTIME_SCHEDULER` 也算进来 ——
+    // 0.2.2 与 0.3.0-rc.1 都不导出它，这条抽查于是长期报「缺 1 个符号」，
+    // 而那个门禁正是 set_persona 注册不上工具的原因（v0.17.0 已拆掉）。
+    ['@deepseek-ai/dsh-tools', ['defineTool']]
   ]
   for (const [spec, symbols] of audits) {
     const hit = await loadModule(searchAnchors, spec)

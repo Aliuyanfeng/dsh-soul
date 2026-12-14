@@ -232,9 +232,12 @@ npm publish --access public
 
 | 包 | 范围 | DSH 是否校验 |
 | --- | --- | --- |
-| `@deepseek-ai/dsh-llm` | `>=0.1.1-rc.2 <0.3.0-0` | 是 |
-| `@deepseek-ai/dsh-tools` | `>=0.1.0-rc.6 <0.3.0-0` | 是 |
+| `@deepseek-ai/dsh-llm` | `>=0.1.1-rc.2 <0.4.0-0` | 是 |
+| `@deepseek-ai/dsh-tools` | `>=0.1.0-rc.6 <0.4.0-0` | 是 |
 | `@deepseek-ai/cordis` | `^4.0.1 \|\| ^4.0.5-alpha.1` | 否 |
+
+> 上界随宿主线推进：0.3.0 起是 `<0.4.0-0`（v0.17.0 从 `<0.3.0-0` 放宽，同步支持
+> 0.2.2-rc.5 与 0.3.0-rc.1 —— 两者的 `dsh-tools` 都不导出 scheduler 符号，插件已不再依赖它）。
 
 ### DSH 如何判定（决定范围该怎么写）
 

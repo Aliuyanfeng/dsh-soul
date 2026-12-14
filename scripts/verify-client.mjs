@@ -6693,29 +6693,41 @@ assert.match(body, /setInterval\(refresh, 2000\)/, '必须有兜底轮询')
   await check('C137 侧栏运行标记：形状可选 + wash + 加粗 + 流光边框', async () => {
     const source = readFileSync(new URL('../client/index.mjs', import.meta.url), 'utf8')
 
-    // ① 宿主 svg：藏起来，但不拆 DOM、不用 display:none。
+    // ① 宿主的状态指示器：藏起来，但不拆 DOM、不用 display:none。
+    //
+    // 选择器**不得带标签名**：0.2.x 那个指示器是 `<svg>`（StateDot 直接画环），
+    // 0.3.0-rc.1 换成了 `<span data-state="ongoing">` + 两层 span 的 CSS 旋转
+    // （primitives 的 OngoingLoader）。写死 `svg[data-state]` 会在 0.3.0 上一条都不命中：
+    // 宿主的转圈照旧显示，和我们的标记并排出现两个指示器。
     const svgRule = source.match(
-      /'\[data-soul-run="on"\] \[data-row-key\^="session:"\] svg\[data-state="ongoing"\],\[data-soul-run-row="on"\] svg\[data-state="ongoing"\]\{([^}]*)\}'/
+      /'\[data-soul-run="on"\] \[data-row-key\^="session:"\] \[data-state="ongoing"\],\[data-soul-run-row="on"\] \[data-state="ongoing"\]\{([^}]*)\}'/
     )
-    assert.ok(svgRule, '缺少宿主 svg 的隐藏规则')
+    assert.ok(svgRule, '缺少宿主状态指示器的隐藏规则')
+    // 只看规则本身（注释里允许出现 `svg[data-state]` 这种叙述）
+    const cssRules = (source.match(/const css = \[([\s\S]*?)\]\.join/)?.[1] ?? '').replace(/\/\/[^\n]*/g, '')
+    assert.equal(
+      /svg\[data-state/.test(cssRules),
+      false,
+      '选择器不得绑定标签名 —— 0.3.0 的指示器是 span，不是 svg'
+    )
     assert.match(svgRule[1], /width:16px/, '隐藏前先固定 16px 占位')
     assert.match(svgRule[1], /visibility:hidden/, '用 visibility 隐藏（display:none 会让行内布局跳动）')
     assert.equal(/display:none/.test(svgRule[1]), false, '不得用 display:none 隐藏宿主环')
 
     // ② 极淡 wash + 只加粗标题
     const wash = source.match(
-      /'\[data-soul-run="on"\] \[data-row-key\^="session:"\]:has\(svg\[data-state="ongoing"\]\),\[data-soul-run-row="on"\]:has\(svg\[data-state="ongoing"\]\)\{([^}]*)\}'/
+      /'\[data-soul-run="on"\] \[data-row-key\^="session:"\]:has\(\[data-state="ongoing"\]\),\[data-soul-run-row="on"\]:has\(\[data-state="ongoing"\]\)\{([^}]*)\}'/
     )
     assert.ok(wash, '缺少运行中会话行的底色 wash')
     assert.match(wash[1], /background-image:linear-gradient/, 'wash 用 background-image 叠，避免盖掉 hover 背景')
     assert.match(wash[1], /7%,transparent/, 'wash 应很淡（7%）')
     assert.ok(
-      source.includes('>span:nth-child(2),[data-soul-run-row="on"]:has(svg[data-state="ongoing"])>span:nth-child(2){font-weight:600}'),
+      source.includes('>span:nth-child(2),[data-soul-run-row="on"]:has([data-state="ongoing"])>span:nth-child(2){font-weight:600}'),
       '应只给标题加粗'
     )
 
     // ③ 行首标记：伪元素 + mask（形状与动画都从变量来）
-    const mark = source.match(/\[data-soul-run-row="on"\]:has\(svg\[data-state="ongoing"\]\)::before\{([^}]*)\}/)
+    const mark = source.match(/\[data-soul-run-row="on"\]:has\(\[data-state="ongoing"\]\)::before\{([^}]*)\}/)
     assert.ok(mark, '缺少行首标记伪元素')
     for (const [pattern, why] of [
       [/position:absolute/, '标记必须绝对定位（行是 flex，否则会占位）'],
@@ -6749,7 +6761,7 @@ assert.match(body, /setInterval\(refresh, 2000\)/, '必须有兜底轮询')
 
     // ⑤ 边框改用 ::after —— ::before 已经给了标记，两条撞在一起会互相覆盖
     assert.ok(
-      /\[data-soul-run-row="on"\]:has\(svg\[data-state="ongoing"\]\)::after\{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px/.test(source),
+      /\[data-soul-run-row="on"\]:has\(\[data-state="ongoing"\]\)::after\{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px/.test(source),
       '流光边框应画在 ::after 上（::before 已用于标记）'
     )
     assert.equal(
@@ -6775,7 +6787,7 @@ assert.match(body, /setInterval\(refresh, 2000\)/, '必须有兜底轮询')
       '不得回流到星 / 光带 / 彗星 / 呼吸'
     )
     assert.equal(
-      /\[data-row-key\^="session:"\]:has\(svg\[data-state="ongoing"\]\)\{[^}]*box-shadow:inset 2px 0/.test(source),
+      /\[data-row-key\^="session:"\]:has\(\[data-state="ongoing"\]\)\{[^}]*box-shadow:inset 2px 0/.test(source),
       false,
       '不得再给会话行加左侧光带'
     )
@@ -6848,7 +6860,7 @@ assert.match(body, /setInterval\(refresh, 2000\)/, '必须有兜底轮询')
     // 四条规则都要有 [data-soul-run-row="on"] 分支，否则对比图的「开启」栏不会生效。
     const rowBranches = source.match(/\[data-soul-run-row="on"\]/g) || []
     assert.ok(rowBranches.length >= 5, `规则缺少自身锚点分支（只找到 ${rowBranches.length} 处）`)
-    assert.match(source, /'data-state': 'ongoing'/, '对比行必须有 svg[data-state=ongoing]')
+    assert.match(source, /'data-state': 'ongoing'/, '对比行必须带 data-state=ongoing 的锚点')
 
     // 反向：预览骨架不得自带光效。一旦把 conic-gradient / animation / 光晕写进
     // .soul-run-preview-row，预览就会与线上漂移 —— 那正是这条断言存在的理由。
