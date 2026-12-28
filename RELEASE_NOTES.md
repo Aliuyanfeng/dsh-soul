@@ -73,17 +73,90 @@ peerDependencies（DSH 在装载插件前校验，**比较对象是 DSH 运行�
 
 | 包 | 范围 | DSH 是否校验 |
 | --- | --- | --- |
-| `@deepseek-ai/dsh-llm` | `>=0.1.1-rc.2 <0.3.0-0` | 是 |
-| `@deepseek-ai/dsh-tools` | `>=0.1.0-rc.6 <0.3.0-0` | 是 |
+| `@deepseek-ai/dsh-llm` | `>=0.1.1-rc.2 <0.5.0-0` | 是 |
+| `@deepseek-ai/dsh-tools` | `>=0.1.0-rc.6 <0.5.0-0` | 是 |
 | `@deepseek-ai/cordis` | `^4.0.1 \|\| ^4.0.5-alpha.1` | 否（名称不以 `@deepseek-ai/dsh-` 开头，不参与判定） |
 
-即支持 DSH **0.1.x 与 0.2.x**（含 prerelease）。DSH 进入 0.3.x 线后需重新评估再放宽，流程见 `PUBLISHING.md`。
+即支持 DSH **0.1.x 至 0.4.x**（含 prerelease）。DSH 进入下一条线后需重新评估再放宽，流程见 `PUBLISHING.md`。
 
 用 `npm run verify:compat` 可在升级 DSH 后一条命令确认声明是否仍然成立（见 `DEBUGGING.md` 第四节）；`npm run verify:host` / `npm run verify:e2e` 另可确认「改配置 → 下一轮生效」这条链路在升级后依然成立。
 
 ---
 
 ## 版本历史
+
+### v0.18.0（2026-12-28）
+
+主题是 **跟上 DSH 0.4.0-rc.1**（桌面版已升级到这一版）。插件运行时代码无需改动；两处工作分别是放宽
+peer 上界，以及把"系统提示词提交比较"的宿主实现层回归从旧版切片迁到 0.4 的新服务接口。
+
+**peer 范围放宽到 0.5 线**
+
+- `@deepseek-ai/dsh-llm` / `@deepseek-ai/dsh-tools` 的上界从 `<0.4.0-0` 改成 `<0.5.0-0`。
+- 宿主判定仍是 `semver.satisfies(runtimeVersion, range, { includePrerelease: true })`；
+  `<0.4.0-0` 把 0.4.0-rc.1 挡在门外 —— 安装时直接判「不兼容」，插件不会被装载。
+- 下界不动（`>=0.1.1-rc.2` / `>=0.1.0-rc.6`）：0.1 / 0.2 / 0.3 线照旧。
+- 顺带核对：0.4.0 的 `evaluatePluginCompatibility` 返回结构变了（返回
+  `{ name, version, runtimeVersion, requirements, exempted }`，不再是裸的 `{ peers }`），
+  `engines.dsh` 的优先级也保留；插件没有 `engines.dsh`，只关心 `undefined` 与否，判定不变。
+
+**verify-live-prompt 适配 0.4 的 SystemPrompt（测试脚手架，非插件代码）**
+
+- 0.4.0-rc.1 起 `SystemPrompt` 的配置字段是 Cordis schema 解析后的响应式访问器（每个字段带
+  `.get()`），直接传普通值会在构造里抛 `Cannot read properties of undefined (reading 'get')`。
+  测试先按普通值构造，失败则换访问器形态重试；重试必须**另起一个新 Context**——第一次构造
+  虽然抛错，但 `super(ctx, "systemPrompt")` 已经在旧 Context 上登记了服务，复用会报
+  `service "systemPrompt" has been registered`。0.2.x 仍走普通值。
+- 0.4.0-rc.1 把「文本变化才提交 system 消息」的比较逻辑从 `dsh-agent-loop` 的
+  `SystemPromptProjection` 移进了 `SystemPrompt.assemble()` 返回的 `systemUpdates()`：
+  提交依据是 session 投影 state（`{ sections, complete, needsRebuild }`），按 section 名比较文本；
+  `systemUpdates(retry)` 只在 `needsRebuild`（如 compaction）时重建；清空走退役通知，不再
+  「清掉后续节点」。
+- 因此 B 层分支处理：旧线（0.1 ~ 0.3）仍切片 `dsh-agent-loop` 源码跑原来的 8 项契约；0.4+
+  定位不到旧切片、且 `SystemPrompt.prototype.systemUpdates` 存在时，改用真实 `SystemPrompt`
+  服务 + 模拟的 admission state 跑 8 项契约：首次提交 / 文本变化提交 / `surfaceOp=append` /
+  文本相同不提交 / retry 不重建不提交 / `needsRebuild` 的重试必须重发（判断力对照，证明 B5
+  的 0 不是恒真）/ 清空发退役通知 / 提交后状态稳定不重复提交。两边都是 8 项，总断言数仍为 20。
+
+**兼容面清单（对着 0.4.0-rc.1 逐项核过）**
+
+- **服务名**：服务端 `tools` / `commands` / `systemPrompt` / `webServer` / `agents` /
+  `workspaceRegistry` / `sessionQuery` / `sessionPersistence` / `approval`，客户端 `slots` /
+  `locale` —— 全部还在。
+- **方法契约**：`webServer.register({kind,path,handler})`（prefix 仍按 pathname 匹配、原样
+  传 req）、`commands.register`（0.4 新增的 `definitionId` 是可选字段，插件不传也能注册；
+  handler 返回的 `{kind:'success'|'error', text}` 形状未变）、`systemPrompt.context({name,order,
+  required,interpolate,text})` / `section(...)`、`tools.register(defineTool(...))`
+  （`parameters` / `output.schema` / `render` 形状未变，工具执行上下文仍有 `agent` / `callId` /
+  `signal`）、`approval.request/overrideOf`、`sessionPersistence.list()`、
+  `sessionQuery.listSessions/readTitleSnapshots`、`agents.list()`、`workspaceRegistry.list()`——
+  全部可用。
+- **槽位**：插件用到的 12 个槽位全部存在，`kind` / `scope` / owner props 未变（如
+  `conversation.input.left` 仍为 `list/session`、`sidebar.session.row.hover` 仍为 `list/root`、
+  `conversation.view` 仍为 list 且 `chat` 的 order 仍为 0）。
+- **主题 token**：插件实际使用的 `--dsw-*` 全部在 0.4.0 主题包里有定义（逐项核对；注释里
+  提到宿主本来就没有的 warning token 不算）。
+- **DOM 锚点**：`data-row-key^="session:"`、`data-chat-node-key`、
+  `data-slot="conversation.chat.flow"`、`--dsh-workspace-indent`、`F07MqG_row` /
+  `F07MqG_actions` 类名、`data-state="ongoing"`（0.4 的 `OngoingLoader` 仍是
+  `<span data-state="ongoing">`）都还在。
+- **客户端原语**：`@deepseek-ai/dsh-client-ui-primitives` 的浏览器 bundle 仍导出插件用到的
+  `Button` / `Switch` / `Menu` / `Tooltip` / `IconChevronDownOutlineRegular`。
+- **客户端服务**：`ctx.slots.inject/register`（`name` / `id` / `key` / `order` / `locale` /
+  `inject`）、`hooks` → `useXxx` 的标准 hook 绑定、`ctx.locale.register(ns, dicts)` /
+  `bind(ns)` / `getSnapshot()` / `subscribe()` —— 全部未变。
+- **注入来源**：`kind: 'plugin:dsh-soul'` + `form: 'snapshot'` 仍被会话格式 v4 的来源准入接受
+  （0.4.0 仍是 v4，没有 v4→v5 的格式包；用 0.4.0 的真实 `createUserMessage` 构造过一条）。
+
+**校验**
+
+- `verify-compat --dsh <0.4.0-rc.1 解包目录>`：peer 两条通过、运行时符号齐备、注入来源契约通过；
+  判定用的是宿主自己的 `evaluatePluginCompatibility`。
+- 全链路 20 个脚本在 0.4.0-rc.1 运行时上全过。
+- 其中 `verify-config` 的宿主 `readPluginMeta` 行为层需要 `--expose-internals`：桌面版启动
+  参数本来就带它，普通 `node` 没有内部模块解析器时会报 `Plugin metadata requires the Node
+  module resolver` —— 那是测试环境能力缺失，不是插件不兼容。
+- 同时用 0.2.2-rc.5 运行时复跑 `verify-live-prompt`（旧切片路径 20 项）确认未破坏旧线。
 
 ### v0.17.0（2026-12-14）
 

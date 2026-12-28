@@ -865,6 +865,21 @@ check('清单：展示名能被宿主真实解析（readPluginMeta 行为层）'
     return
   }
   const meta = readPluginMeta(manifest.name, pathToFileURL(join(packageRoot, 'noop.js')).href)
+  // DSH 0.4+ 的 readPluginMeta 通过 Node 内部 ESM loader 解析导出资源；桌面版启动参数带
+  // --expose-internals，普通 node 没有这个解析器时会返回
+  // `Plugin metadata requires the Node module resolver`。那是运行环境缺能力，不是插件元数据写错，
+  // 按 skipNote 记（--strict 下仍算失败，跳过不等于通过）。
+  if (typeof meta?.error === 'string' && meta.error.includes('requires the Node module resolver')) {
+    if (!skipNote(
+      'verify-config',
+      1,
+      '宿主 readPluginMeta 需要 Node 内部模块解析器（DSH 0.4+），普通 node 未启用 --expose-internals，展示名行为层跳过',
+      '用 `node --expose-internals scripts/verify-config.mjs` 重跑即可覆盖行为层'
+    )) {
+      failures.push({ name: '展示名行为层（需 --expose-internals）', err: new Error('--strict 下跳过按失败处理') })
+    }
+    return
+  }
   assert.ok(meta, '宿主 readPluginMeta 返回 undefined：展示元数据完全没被读到')
   assert.equal(meta.error, undefined, `宿主解析展示元数据时报错：${meta.error}`)
   const title = meta.title

@@ -232,12 +232,13 @@ npm publish --access public
 
 | 包 | 范围 | DSH 是否校验 |
 | --- | --- | --- |
-| `@deepseek-ai/dsh-llm` | `>=0.1.1-rc.2 <0.4.0-0` | 是 |
-| `@deepseek-ai/dsh-tools` | `>=0.1.0-rc.6 <0.4.0-0` | 是 |
+| `@deepseek-ai/dsh-llm` | `>=0.1.1-rc.2 <0.5.0-0` | 是 |
+| `@deepseek-ai/dsh-tools` | `>=0.1.0-rc.6 <0.5.0-0` | 是 |
 | `@deepseek-ai/cordis` | `^4.0.1 \|\| ^4.0.5-alpha.1` | 否 |
 
 > 上界随宿主线推进：0.3.0 起是 `<0.4.0-0`（v0.17.0 从 `<0.3.0-0` 放宽，同步支持
-> 0.2.2-rc.5 与 0.3.0-rc.1 —— 两者的 `dsh-tools` 都不导出 scheduler 符号，插件已不再依赖它）。
+> 0.2.2-rc.5 与 0.3.0-rc.1 —— 两者的 `dsh-tools` 都不导出 scheduler 符号，插件已不再依赖它）；
+> 0.4.0 起是 `<0.5.0-0`（v0.18.0 从 `<0.4.0-0` 放宽，同步支持 0.4.0-rc.1）。
 
 ### DSH 如何判定（决定范围该怎么写）
 
@@ -266,7 +267,27 @@ node scripts/verify-compat.mjs --dsh "<DSH 安装目录>"
 - **通过** → 无需改动；
 - **不通过** → 放宽上界（或按实际支持的范围重写）、升 `version`，再按正常流程发版。
 
-脚本在能定位到宿主时，会直接调用 DSH 导出的 `evaluatePluginCompatibility`，判定与宿主逐字一致；此外还会抽查 `createUserMessage` / `defineTool` / `TOOL_RUNTIME_SCHEDULER` 等运行时符号与客户端 `inject` 包是否仍在——**peer 检查覆盖不到这一层**，若报符号缺失，说明不只是声明过期，插件代码也需要适配。
+脚本在能定位到宿主时，会直接调用 DSH 导出的 `evaluatePluginCompatibility`，判定与宿主逐字一致；此外还会抽查 `createUserMessage` / `defineTool` 等运行时符号与客户端 `inject` 包是否仍在（`TOOL_RUNTIME_SCHEDULER` 自 0.3.0 起不再导出，也不再抽查）——**peer 检查覆盖不到这一层**，若报符号缺失，说明不只是声明过期，插件代码也需要适配。
+
+### 桌面版升级后：显式指定 asar 内的运行时
+
+桌面版的 DSH 运行时打在 `resources/app.asar` 里（`app.asar/dsh/node_modules/@deepseek-ai/...`）。普通 Node
+的 `fs` / `require` 不能直接读 asar 内的路径，而默认自动定位可能命中另一份（例如全局 npm 安装的旧 CLI），
+于是 `npm run verify:compat` 会对着旧版本报「兼容」——**必须传 `--dsh`**。流程：
+
+1. 把 asar 里的 `dsh/` 解包到临时目录（`npx @electron/asar extract <app.asar> <临时目录>`，或任何 asar 解包工具），
+   得到含 `package.json` 与 `node_modules/@deepseek-ai/*` 的目录（下称 `<dsh-out>`）。
+2. `node scripts/verify-compat.mjs --dsh <dsh-out>` 与 `node scripts/verify-live-prompt.mjs --dsh <dsh-out>`。
+3. 让 `verify-config` 也指向这份运行时：新建临时 `DSH_HOME`，在 `profiles/web/node_modules` 建一个指向
+   `<dsh-out>/node_modules` 的目录联接（junction），然后以它运行 `node scripts/verify-config.mjs`。
+   DSH 0.4+ 的 `readPluginMeta` 需要 Node 内部 ESM loader（桌面版启动参数带 `--expose-internals`）：
+   用 `node --expose-internals scripts/verify-config.mjs` 才能真正执行展示名行为层；普通 `node` 下该断言
+   按 `skipNote` 记为未执行（`--strict` 下失败），不会冒充通过。
+4. 全链路：把 `DSH_INSTALL_DIR=<dsh-out>`、`DSH_HOME=<临时 home>` 设好后跑 `npm run verify`。
+
+> 0.4.0-rc.1 的 `SystemPrompt` 配置字段是 Cordis schema 解析后的响应式访问器（`.get()`），
+> 且「文本变化才提交」的比较逻辑移进了 `SystemPrompt.assemble().systemUpdates()`；
+> `scripts/verify-live-prompt.mjs` 已按这两种形态分支（旧线切片 `SystemPromptProjection`，0.4+ 用真实服务）。
 
 ### 应急：临时版本豁免
 

@@ -163,6 +163,31 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 // ==================== A：真实 SystemPrompt 服务 ====================
 
 /**
+ * 构造真实 SystemPrompt 实例。
+ * DSH 0.4.0-rc.1 起，配置字段由 Cordis 的 schema 解析为响应式访问器（每个字段是带 `.get()` 的
+ * 对象），构造函数里直接调 `config.toolOrder.get()`；旧线（0.1 ~ 0.3）仍是普通值。
+ * 两种形态都支持：先按普通值构造，失败再换访问器形态 + 全新 Context
+ * （第一次构造虽然抛错，但 `super(ctx, "systemPrompt")` 已在旧 Context 上登记了服务，复用会报
+ * `service "systemPrompt" has been registered`）。
+ */
+function createSystemPrompt(SystemPrompt, Context, plainConfig) {
+  const accessorConfig = Object.fromEntries(
+    Object.entries(plainConfig).map(([key, value]) => [key, { get: () => value }])
+  )
+  const root = new Context()
+  try {
+    return { root, service: new SystemPrompt(root, plainConfig) }
+  } catch (err) {
+    const retryRoot = new Context()
+    try {
+      return { root: retryRoot, service: new SystemPrompt(retryRoot, accessorConfig) }
+    } catch {
+      throw err
+    }
+  }
+}
+
+/**
  * 用真实宿主的 `SystemPrompt` 跑一遍「section 文本随配置变化」。
  * @param opts.staticText - 判断力对照：把 text 退化为静态字符串（应当让可变性用例失败）
  * @returns 用例结果数组（不直接断言，便于基线 / 对照两种跑法复用）
@@ -171,8 +196,7 @@ async function partA(SystemPrompt, renderPrompt, Context, opts = {}) {
   const results = []
   const push = (name, ok, detail) => results.push({ name, ok, detail })
 
-  const root = new Context()
-  const service = new SystemPrompt(root, {
+  const { service } = createSystemPrompt(SystemPrompt, Context, {
     includeHarnessIdentity: true,
     includeRuntimeContext: true,
     personaPrefix: '',
@@ -307,6 +331,114 @@ function partB(build, opts = {}) {
   return results
 }
 
+// ==================== B（DSH 0.4+）：真实 SystemPrompt.systemUpdates ====================
+//
+// DSH 0.4.0-rc.1 把「文本变化才提交系统消息」的比较逻辑从 dsh-agent-loop 的
+// SystemPromptProjection 移进了 SystemPrompt.assemble() 返回的 systemUpdates()：
+//   - 提交依据是 session 投影 state（{ sections, complete, needsRebuild }），按 section 名比较文本；
+//   - systemUpdates(retry) 的 retry=true 只在 needsRebuild（如 compaction）时才重建；
+//   - 退役/清空通过退役通知表达，不再「清掉后续节点」。
+// 这里用真实 service + 模拟的 admission state 跑同一组契约（8 项，与旧 B 层项数一致）。
+async function partBModern(SystemPrompt, Context) {
+  const results = []
+  const push = (name, ok, detail) => results.push({ name, ok, detail })
+
+  let text = 'AAA'
+  const { service } = createSystemPrompt(SystemPrompt, Context, {
+    includeHarnessIdentity: true,
+    includeRuntimeContext: true,
+    personaPrefix: '',
+    personaSuffix: '',
+    toolOrder: undefined
+  })
+  // 真实运行时这个 admission 由 sessionProjections.register(sectionAdmissionsDefinition) 提供；
+  // 测试里直接给一个按 session.__state 取值的桩，形状与宿主 stateSchema 一致。
+  service.admission = { stateOf: (session) => session.__state }
+  service.section({ name: 'soul:persona', order: 0, interpolate: false, text: () => text })
+
+  const fakeSession = (state, nodes = []) => ({
+    __state: state,
+    surface: { nodes: nodes.map((n) => n.seq), systemNodes: nodes }
+  })
+  const contentText = (message) =>
+    (message?.content ?? []).map((part) => (typeof part?.text === 'string' ? part.text : '')).join('\n')
+
+  // 会话未提交任何 section：一次装配提交一条 system 消息
+  const fresh = (await service.assemble({
+    session: fakeSession({ sections: [], complete: false, needsRebuild: false })
+  })).systemUpdates(false)
+  push('B1 首次装配提交一条 system 消息（即使文本非空）', fresh.length === 1, `实际 ${fresh.length}`)
+
+  // 已提交的基线：从一次无会话装配里取非空 section（宿主提交时存的就是 trim 后的文本）
+  const boot = await service.assemble({})
+  const baseline = boot.sections
+    .filter((s) => s.text.trim().length > 0)
+    .map((s) => ({ name: s.name, order: s.order, text: s.text.trim() }))
+  const baseState = () => ({ sections: baseline, complete: false, needsRebuild: false })
+  const committed = [{ seq: 1, isEmpty: false }]
+
+  text = 'BBB'
+  const changed = (await service.assemble({
+    session: fakeSession(baseState(), committed)
+  })).systemUpdates(false)
+  push('B2 文本变化 → 提交一条 system 增量', changed.length === 1, `实际 ${changed.length}`)
+  push(
+    'B3 增量走 surfaceOp=append（不覆盖历史）',
+    changed[0]?.intent?.surfaceOp === 'append',
+    JSON.stringify(changed[0]?.intent)
+  )
+
+  text = 'AAA'
+  const same = (await service.assemble({
+    session: fakeSession(baseState(), committed)
+  })).systemUpdates(false)
+  push(
+    'B4 文本未变化 → 不提交（宿主按 section 文本精确比较，不会堆消息）',
+    same.length === 0,
+    `实际 ${same.length}`
+  )
+
+  const retryPlain = (await service.assemble({
+    session: fakeSession(baseState(), committed)
+  })).systemUpdates(true)
+  push('B5 retry 但无需重建 → 不提交', retryPlain.length === 0, `实际 ${retryPlain.length}`)
+
+  const rebuildState = { ...baseState(), needsRebuild: true }
+  const retryRebuild = (await service.assemble({
+    session: fakeSession(rebuildState, committed)
+  })).systemUpdates(true)
+  push(
+    'B6 判断力对照：needsRebuild 的 retry → 即使文本相同也会重发基线（B5 的 0 不是恒真）',
+    retryRebuild.length === 1 &&
+      retryRebuild[0]?.intent?.surfaceOp?.op === 'replace' &&
+      retryRebuild[0]?.intent?.surfaceOp?.startSeq === 1,
+    JSON.stringify(retryRebuild[0]?.intent)
+  )
+
+  text = ''
+  const cleared = (await service.assemble({
+    session: fakeSession(baseState(), committed)
+  })).systemUpdates(false)
+  push(
+    'B7 提示词清空 → 提交退役通知（不再「清掉后续节点」）',
+    cleared.length === 1 && /no longer apply/.test(contentText(cleared[0]?.message)),
+    `实际 ${cleared.length}：${contentText(cleared[0]?.message)}`
+  )
+
+  text = 'BBB'
+  const committedBBB = {
+    sections: baseline.map((s) => (s.name === 'soul:persona' ? { ...s, text: 'BBB' } : s)),
+    complete: false,
+    needsRebuild: false
+  }
+  const stable = (await service.assemble({
+    session: fakeSession(committedBBB, [...committed, { seq: 2, isEmpty: false }])
+  })).systemUpdates(false)
+  push('B8 提交后的状态再次装配同一文本 → 不提交', stable.length === 0, `实际 ${stable.length}`)
+
+  return results
+}
+
 // ==================== 主流程 ====================
 
 async function main() {
@@ -381,9 +513,7 @@ async function main() {
   } else {
     const loopSource = readFileSync(loopEntry, 'utf8')
     const src = sliceProjection(loopSource)
-    if (!src) {
-      console.log('  ⚠ 未能在宿主源码中定位 SystemPromptProjection（宿主实现已变），B 层跳过 —— 本次运行将因断言数不足被判为不可信')
-    } else {
+    if (src) {
       baseB = partB(() => src)
       for (const r of baseB) record(r.name, r.ok, r.detail)
 
@@ -401,6 +531,13 @@ async function main() {
         sabB.filter((r) => !r.name.startsWith('B4')).every((r) => r.ok),
         '对照跑不应波及无关用例'
       )
+    } else if (typeof sp.SystemPrompt?.prototype?.systemUpdates === 'function') {
+      // DSH 0.4.0-rc.1 起提交比较在 SystemPrompt.assemble().systemUpdates() 里（旧切片不再存在）
+      console.log('  · 宿主已把提交比较移入 SystemPrompt.systemUpdates（0.4+）—— 用真实服务跑 B 层')
+      baseB = await partBModern(sp.SystemPrompt, Context)
+      for (const r of baseB) record(r.name, r.ok, r.detail)
+    } else {
+      console.log('  ⚠ 未能在宿主源码中定位 SystemPromptProjection（宿主实现已变），B 层跳过 —— 本次运行将因断言数不足被判为不可信')
     }
   }
 
