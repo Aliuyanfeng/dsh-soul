@@ -17,7 +17,7 @@ dsh plugin --profile <profile> add dsh-soul
 | 总开关 | 启用 / 禁用个性化 |
 | 关于你 | 昵称、职业、介绍（描述用户本人，不是你自己的身份） |
 | 回复风格和语调 | 专业严谨 / 轻松自然 / 幽默风趣 / 吐槽达人 / 高效干练 |
-| 特质 | 标题和列表、表情符号、表格（各：默认 / 增强 / 减弱）、回复长度（简洁 / 适中 / 详尽） |
+| 特质 | 标题和列表、表情符号、表格、亲切程度、热情程度（各：默认 / 增强 / 减弱）、回复长度（简洁 / 适中 / 详尽） |
 | 输出语言 | 简体中文 / English（同时决定 `/soul` 命令的输出语言） |
 | 自定义指令 | 补充角色、习惯等个性化要求 |
 | 人设预设 | 7 个内置预设（随插件提供、不可删除）+ 保存当前人设为自己的预设（★ 标记当前匹配项）。**预设只管 Agent 的人格**（风格 / 特质 / 回复长度 / 输出语言 / 自定义指令），不含「关于你」——切换预设不会改你的昵称职业 |
@@ -32,7 +32,7 @@ dsh plugin --profile <profile> add dsh-soul
 ```text
 /soul show            查看当前配置（含送达状态）
 /soul set k=v         修改配置项，如 /soul set style=humorous language=en
-                      特质：headingLists=more emoji=less tables=more replyLength=concise
+                      特质：headingLists=more emoji=less tables=more warmth=more enthusiasm=less replyLength=concise
                       光轨：trailEnabled / trailColor / trailSpeed / trailWidth
 /soul save <名>       保存当前人设为预设（不含「关于你」；内置名不可占用）
 /soul use <名>        应用人设预设（内置预设同样可用）

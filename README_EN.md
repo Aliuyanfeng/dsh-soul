@@ -28,9 +28,11 @@ A personalization plugin for DeepSeek Harness (DSH). Configure your agent's nick
   - Headings & lists: `default`, `more` (clear formatting with headings and lists), `less` (more paragraph text)
   - Emoji: `default`, `more` (frequent emoji usage), `less` (minimal emoji usage)
   - Tables: `default`, `more` (prefer tables for comparisons and multi-field data), `less` (avoid tables; use lists or paragraphs)
+  - Warmth: `default`, `more` (warmer and more approachable), `less` (more professional and fact-focused)
+  - Enthusiasm: `default`, `more` (more energetic and upbeat), `less` (calmer and more composed)
 - Reply length preference: `concise` (key points only), `normal` (no extra constraint, default), `detailed` (expand background, steps and reasoning)
 - Output language (agent reply language + `/soul` command output language): Chinese, English, Russian, Japanese, Spanish, French, German or Portuguese. It is a **global switch**, not a persona trait — so presets do not store it, and subagents follow it too (turning off inheritance does not change the language). It localizes the **prompt and the replies**
-  - **UI text is a separate layer, unrelated to the output language:** the host UI supports zh / en / ja / es / fr / de / ru / pt since DSH 0.2.2 (the last six are appended via `addLanguage`); this plugin's own strings (settings page, sidebar, 438 keys) ship in **all eight** languages the host supports, applied as soon as you switch the host UI, with no extra plugin and no fallback to Chinese / English left. The Russian strings were merged from the MIT pack `dsh-soul-ru-lang` (see [UI language](#ui-language))
+  - **UI text is a separate layer, unrelated to the output language:** the host UI supports zh / en / ja / es / fr / de / ru / pt since DSH 0.2.2 (the last six are appended via `addLanguage`); this plugin's own strings (settings page, sidebar, 464 keys) ship in **all eight** languages the host supports, applied as soon as you switch the host UI, with no extra plugin and no fallback to Chinese / English left. The Russian strings were merged from the MIT pack `dsh-soul-ru-lang` (see [UI language](#ui-language))
 - The compiled system prompt follows the output language (English / Russian / Japanese descriptions when `language=en` / `ru` / `ja`)
 - Custom instructions
 - Agent-callable tool `set_persona` to let the model adjust persona during a conversation
@@ -87,13 +89,13 @@ A personalization plugin for DeepSeek Harness (DSH). Configure your agent's nick
 | `0.13.0` | **Subagent persona boundary** — inheritance toggle plus `set_subagent_persona`; the same release hardens the trust boundary (CSRF, UNC paths, confirmation before persona writes) | Released |
 | `0.14.0` | **Russian** — Русский joins the output languages, and the 7 built-in personas are localized under a Russian UI | Released |
 | `0.15.0` | **Japanese** — 日本語 joins the output languages (Japanese names / descriptions / instructions for built-in personas still pending) | Released |
-| `0.16.0` | **Complete the language set** — close the gap 0.15.0 left by localizing the built-in personas in Japanese (`lib/personas-ja.mjs`); ship the UI text for four languages inside the package (zh / en / ru / ja, Russian merged from the MIT pack, no overlay to install); the host's 8 output languages and 8 UI languages are all covered (pending release) | Planned |
-| Backlog | Self-evolution proposals with diff approval — the Agent proposes persona refinements and the diff goes through the approval panel | Not scheduled |
-| Backlog | Memory layer — long-term memory across sessions, isolated per persona, recalled on demand | Not scheduled |
+| `0.16.0` | **Complete the language set** — close the gap 0.15.0 left by localizing the built-in personas in Japanese (`lib/personas-ja.mjs`); ship the UI text for four languages inside the package (zh / en / ru / ja, Russian merged from the MIT pack, no overlay to install); the host's 8 output languages and 8 UI languages are all covered | Released |
+| Won't do | Self-evolution proposals with diff approval — persona writes already go through `set_persona` and the host's native approval; Agent-initiated proposals conflict with the user-decides boundary, so no separate proposal state machine | Settled |
+| Won't do | Memory layer — cross-session memory belongs in a dedicated memory plugin, not in `dsh-soul`'s config/scoping responsibility | Settled |
 
 Design rationale lives in `docs/`; shipped changes are in [RELEASE_NOTES.md](./RELEASE_NOTES.md), the release process in [PUBLISHING.md](./PUBLISHING.md), and the troubleshooting playbook in [DEBUGGING.md](./DEBUGGING.md). The roadmap states direction, not a commitment — the order may change.
 
-> Version numbers appear only on work that has started: `0.10.0` / `0.11.0` were once reserved for self-evolution and the memory layer, but other features shipped under them, so those two are now "Backlog" without a reserved number. The next number is picked when work begins.
+> Version numbers appear only on work that has started: `0.10.0` / `0.11.0` were once reserved for self-evolution and the memory layer, but other features shipped under them, so both are now "Won't do" without a reserved number. The next number is picked when work begins.
 
 ### Docs
 
@@ -127,7 +129,7 @@ The plugin is registered via `cordis.patch.yml`:
 
 ### UI language
 
-The host UI has supported zh / en / ja / es / fr / de / ru / pt since DSH **0.2.2** (it appends the last six via `addLanguage` at runtime). **This plugin's own** UI strings (settings page, sidebar and friends, 438 keys) ship in all eight languages — **Chinese / English / Русский / 日本語 / Español / Français / Deutsch / Português** — i.e. every UI language DSH supports: switch to one and it applies immediately, with **no extra plugin to install** and no language falling back to Chinese / English.
+The host UI has supported zh / en / ja / es / fr / de / ru / pt since DSH **0.2.2** (it appends the last six via `addLanguage` at runtime). **This plugin's own** UI strings (settings page, sidebar and friends, 464 keys) ship in all eight languages — **Chinese / English / Русский / 日本語 / Español / Français / Deutsch / Português** — i.e. every UI language DSH supports: switch to one and it applies immediately, with **no extra plugin to install** and no language falling back to Chinese / English.
 
 > **Where the Russian strings come from**: the ru dictionary was merged from the third-party language pack [`dsh-soul-ru-lang`](https://github.com/zznobzz/dsh-soul-ru-lang) (MIT, Copyright (c) 2026 dsh-soul-ru-lang contributors) with the translations unchanged. Since 0.16.0 that pack is no longer needed; if you installed it, uninstalling is recommended — leaving it in place does no harm either, because registration is per language and the first registrant wins for that language.
 >

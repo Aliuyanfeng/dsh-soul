@@ -31,8 +31,11 @@ import {
   createEntryId,
   diffFields,
   diffPersonas,
+  diffWorkspaces,
   findEntryIndex,
   hasPersonaEvents,
+  hasWorkspaceEvents,
+  normalizeWorkspaceEvents,
   hashConfig,
   historyPathFor,
   normalizeHistoryEntry,
@@ -43,16 +46,18 @@ import {
   readHistoryFile,
   recordHistoryEntry,
   serializeEntry,
-  toHistoryResponse
+  toHistoryResponse,
+  workspacesValueOf
 } from '../lib/history.mjs'
 import { DEFAULT_CONFIG, PERSONA_FIELDS } from '../lib/config.mjs'
+import { WORKSPACE_SCOPE_VERSION } from '../lib/workspace-scope.mjs'
 import { assertCount } from './lib/skip-report.mjs'
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-soul-history-'))
 // 断言条数写死：新增/删除用例时数字必须一起改。
 // 「本次真的跑了这么多」与「我以为跑了这么多」不是同一件事 —— 少跑的那几条
 // 看起来和黄了没区别，所以 assertCount 不一致时整脚本判失败。
-const EXPECTED_ASSERTIONS = 43
+const EXPECTED_ASSERTIONS = 49
 let fileSeq = 0
 function freshPath(label = 'soul-config.history.jsonl') {
   fileSeq += 1
@@ -131,7 +136,7 @@ await check('auditFields 从 DEFAULT_CONFIG 推导但排除复合结构，且不
 
 await check('来源与动作是枚举白名单，覆盖设计文档列出的全部取值', () => {
   assert.deepEqual(HISTORY_SOURCES.slice().sort(), ['command', 'persona', 'restorePersona', 'rollback', 'service', 'tool', 'web'])
-  for (const action of ['save', 'reset', 'use', 'savePreset', 'deletePreset', 'restorePreset', 'nickname', 'enable', 'disable', 'set', 'confirm', 'setPersona', 'update']) {
+  for (const action of ['save', 'reset', 'use', 'savePreset', 'deletePreset', 'restorePreset', 'nickname', 'enable', 'disable', 'set', 'confirm', 'setPersona', 'import', 'update']) {
     assert.ok(HISTORY_ACTIONS.includes(action), `动作 ${action} 应被接受（index.mjs 有这条写路径）`)
   }
 })
@@ -724,6 +729,132 @@ await check('回滚补丁不会把记录里的未知字段或保留键带进配�
   assert.deepEqual(plan.patch, { nickname: '旧' })
   assert.equal(Object.getPrototypeOf(plan.patch), Object.prototype)
   assert.equal(Object.prototype.污染, undefined, '原型污染键必须在读侧就被剔掉')
+})
+
+console.log('工作区绑定事件与回滚')
+
+const ws = (scopes) => ({ version: WORKSPACE_SCOPE_VERSION, scopes })
+const ov = (persona, style) => ({ __persona: persona, style })
+
+await check('diffWorkspaces 识别新增/改绑/解绑，空白与非法键不生效', () => {
+  const a = ov('极简主义者', 'efficient')
+  const a2 = ov('资深架构师', 'professional')
+  const b = ov('教学型讲解者', 'casual')
+  const prev = ws({ 'ws-a': a, 'ws-b': b })
+  const next = ws({ 'ws-a': a2, 'ws-c': a })
+  const events = diffWorkspaces(prev, next)
+  assert.deepEqual(events.added, [{ workspaceId: 'ws-c', override: a }])
+  assert.deepEqual(events.updated, [{ workspaceId: 'ws-a', before: a, after: a2 }])
+  assert.deepEqual(events.removed, [{ workspaceId: 'ws-b', override: b }])
+  assert.equal(hasWorkspaceEvents(events), true)
+  assert.equal(hasWorkspaceEvents(diffWorkspaces(prev, prev)), false)
+  // 键序不同但内容一致 ⇒ 不算改绑（避免把读取/写入顺序抖动记成假变更）
+  assert.equal(hasWorkspaceEvents(diffWorkspaces(prev, ws({ 'ws-a': { style: 'efficient', __persona: '极简主义者' }, 'ws-b': b }))), false)
+  // 路径分隔符与原型污染键一律忽略
+  const polluted = JSON.parse('{"a/b": {"style": "efficient"}, "__proto__": {"style": "efficient"}, "ws-ok": {"style": "efficient"}}')
+  assert.deepEqual(diffWorkspaces(undefined, ws(polluted)).added, [{ workspaceId: 'ws-ok', override: { style: 'efficient' } }])
+})
+
+await check('工作区事件只在有变化时写入条目，读侧清洗非法事件', () => {
+  assert.equal('workspaces' in makeEntry({}), false, '不涉及绑定的条目不得多出 workspaces 键')
+  const events = diffWorkspaces(undefined, ws({ 'ws-1': ov('极简主义者', 'efficient') }))
+  const entry = makeEntry({ configHash: hashConfig(DEFAULT_CONFIG), before: {}, after: {}, workspaces: events })
+  assert.deepEqual(entry.workspaces, events, '纯工作区事件也是合法条目')
+  assert.ok(normalizeHistoryEntry(entry), '读侧必须放行带工作区事件的条目')
+  const cleaned = normalizeHistoryEntry({
+    ...entry,
+    workspaces: {
+      added: [
+        { workspaceId: 'ws-2', override: { style: 'efficient' } },
+        { workspaceId: 'a/b', override: { style: 'efficient' } }
+      ],
+      updated: [{ workspaceId: 'ws-1', before: { style: '绝无此风格' }, after: { style: 'casual' } }],
+      removed: [{ workspaceId: 'ws-3', override: JSON.parse('{"style": "casual", "__proto__": {"污染": true}}') }]
+    }
+  })
+  assert.deepEqual(cleaned.workspaces.added, [{ workspaceId: 'ws-2', override: { style: 'efficient' } }])
+  assert.deepEqual(cleaned.workspaces.updated, [{ workspaceId: 'ws-1', before: null, after: { style: 'casual' } }])
+  assert.equal(cleaned.workspaces.removed.length, 1)
+  assert.equal(Object.prototype.污染, undefined)
+  assert.deepEqual(normalizeWorkspaceEvents({}), { added: [], updated: [], removed: [] })
+})
+
+await check('撤销只改工作区的条目 ⇒ 还原绑定，且不留字段补丁', () => {
+  const o1 = ov('极简主义者', 'efficient')
+  const events = diffWorkspaces(undefined, ws({ 'ws-a': o1 }))
+  const entry = makeEntry({ configHash: hashConfig(DEFAULT_CONFIG), before: {}, after: {}, workspaces: events })
+  const c1 = { ...DEFAULT_CONFIG, workspaces: ws({ 'ws-a': o1 }) }
+  const plan = planRollback([entry], c1, entry.id)
+  assert.equal(plan.ok, true)
+  assert.deepEqual(plan.patch, {})
+  assert.equal(plan.workspaces.changed, true)
+  assert.deepEqual(plan.workspaces.scopes, {})
+  assert.equal(workspacesValueOf(plan.workspaces.scopes), undefined, '解绑到空表时字段应为 undefined')
+  assert.deepEqual(workspacesValueOf({ 'ws-a': o1 }), ws({ 'ws-a': o1 }))
+})
+
+await check('字段改动与工作区改绑交织 ⇒ 撤销连带还原，且尊重指纹链', () => {
+  const o1 = ov('极简主义者', 'efficient')
+  const o2 = ov('资深架构师', 'professional')
+  const c0 = { ...DEFAULT_CONFIG }
+  const c1 = { ...c0, style: 'casual', workspaces: ws({ 'ws-a': o1 }) }
+  const c2 = { ...c1, emoji: 'more', workspaces: ws({ 'ws-a': o2 }) }
+  const e1 = makeEntry({
+    configHash: hashConfig(c1), before: { style: 'professional' }, after: { style: 'casual' },
+    workspaces: diffWorkspaces(undefined, c1.workspaces)
+  })
+  const e2 = makeEntry({
+    configHash: hashConfig(c2), before: { emoji: 'default' }, after: { emoji: 'more' },
+    workspaces: diffWorkspaces(c1.workspaces, c2.workspaces)
+  })
+  const toC0 = planRollback([e1, e2], c2, e1.id)
+  assert.equal(toC0.ok, true)
+  assert.deepEqual(
+    { ...c2, ...toC0.patch, workspaces: workspacesValueOf(toC0.workspaces.scopes) },
+    { ...c0, emoji: 'default' }
+  )
+  assert.equal(toC0.workspaces.changed, true)
+  assert.deepEqual(toC0.workspaces.scopes, {}, '撤销最早一条要连带撤掉之后两次绑定变更')
+  assert.deepEqual(planRollback([e1, e2], c2, e2.id).workspaces.scopes, { 'ws-a': o1 }, '只撤最新一条应回到改绑前')
+  const drifted = planRollback([e1, e2], { ...c2, style: 'roast' }, e1.id)
+  assert.equal(drifted.reason, 'diverged')
+  assert.equal(drifted.workspaces.changed, false, '拒绝时必须不提供工作区补丁')
+})
+
+await check('工作区绑定变化不参与 configHash（回滚字段时不得顺手改绑定）', () => {
+  const c1 = { ...DEFAULT_CONFIG, style: 'humorous' }
+  const entry = makeEntry({ configHash: hashConfig(c1), before: { style: 'professional' }, after: { style: 'humorous' } })
+  const withWs = { ...c1, workspaces: ws({ 'ws-a': ov('极简主义者', 'efficient') }) }
+  const plan = planRollback([entry], withWs, entry.id)
+  assert.equal(plan.ok, true)
+  assert.equal(plan.workspaces.changed, false)
+  assert.deepEqual(plan.patch, { style: 'professional' })
+})
+
+await check('撤销连带还原预设库事件（新增与删除都能撤回）', () => {
+  const base = { ...DEFAULT_CONFIG, personas: { 保留: { style: 'casual' } } }
+  const withNew = { ...base, personas: { 保留: { style: 'casual' }, 导入: { style: 'efficient' } } }
+  const deleted = { ...base, personas: {} }
+  const e1 = makeEntry({
+    configHash: hashConfig(base), before: {}, after: {},
+    personas: diffPersonas(base.personas, withNew.personas)
+  })
+  const e2 = makeEntry({
+    configHash: hashConfig(base), before: {}, after: {},
+    personas: diffPersonas(withNew.personas, deleted.personas)
+  })
+  const toBase = planRollback([e1, e2], deleted, e1.id)
+  assert.equal(toBase.ok, true)
+  assert.equal(toBase.personas.changed, true)
+  assert.deepEqual(Object.keys(toBase.personas.library).sort(), ['保留'], '撤销导入应撤掉它新增的预设')
+  const undoDelete = planRollback([e1, e2], deleted, e2.id)
+  assert.equal(undoDelete.personas.library['导入'].style, 'efficient', '撤销删除应恢复被删预设')
+  const fieldOnly = makeEntry({
+    configHash: hashConfig({ ...base, style: 'humorous' }),
+    before: { style: 'professional' }, after: { style: 'humorous' }
+  })
+  const plain = planRollback([fieldOnly], { ...base, style: 'humorous' }, fieldOnly.id)
+  assert.equal(plain.personas.changed, false, '纯字段回滚不得顺手改预设库')
 })
 
 console.log('读取结果的对外形状')

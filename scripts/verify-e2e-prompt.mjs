@@ -42,7 +42,7 @@ import { PROFILE_FIELDS, PERSONA_FIELDS } from '../lib/config.mjs'
 // 会随用例增减漂移，这里不重新抄一遍 —— 真值由 assertCount 在跑完后对账）。
 // 本轮 +6：S11–S16 读的是**注入通道**收到的文本与显示侧报出的名字（S1–S6 只读装配
 // 通道，而这两条通道曾经用不同的解析函数，只测一条就等于没测）。
-const EXPECTED_ASSERTIONS = 152
+const EXPECTED_ASSERTIONS = 156
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG_DIR = resolve(HERE, '..')
@@ -1012,6 +1012,33 @@ async function historyScenario(entry) {
       cleared.status === 200 && cleared.body?.removed > 0 && afterClear.body?.entries?.length === 0,
       JSON.stringify({ removed: cleared.body?.removed, 剩余: afterClear.body?.entries?.length })
     )
+
+    // ── 工作区改绑也进审计、也能撤销 ─────────────────────────────────────────
+    const bind = await callRoute(ctx, '/api/soul/workspaces', { workspaceId: 'ws-e2e', persona: '极简主义者' })
+    const historyAfterBind = await listHistory(ctx)
+    const bindEntry = historyAfterBind.body?.entries?.[0]
+    push(
+      'G17 工作区绑定留下条目级事件（否则改绑在时间线上静默消失）',
+      bind.status === 200 &&
+        bindEntry?.workspaces?.added?.some((item) => item.workspaceId === 'ws-e2e') &&
+        Object.keys(bindEntry?.before || {}).length === 0,
+      JSON.stringify({ status: bind.status, workspaces: bindEntry?.workspaces })
+    )
+    const boundOnDisk = JSON.parse(readFileSync(configFile, 'utf8'))
+    push(
+      'G17b 绑定确实落进 workspaces 覆盖表',
+      Object.keys(boundOnDisk.workspaces?.scopes || {}).includes('ws-e2e'),
+      JSON.stringify(boundOnDisk.workspaces?.scopes || null)
+    )
+    const revertBind = await callRoute(ctx, '/api/soul/history/rollback', { id: bindEntry.id })
+    const revertedOnDisk = JSON.parse(readFileSync(configFile, 'utf8'))
+    push(
+      'G18 撤销工作区绑定条目 ⇒ 覆盖表回到改动前（且撤销本身也留痕）',
+      revertBind.status === 200 &&
+        revertedOnDisk.workspaces === undefined &&
+        revertBind.body?.changed?.includes('workspaces'),
+      JSON.stringify({ status: revertBind.status, changed: revertBind.body?.changed })
+    )
   } finally {
     if (previous === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = previous
@@ -1927,7 +1954,7 @@ async function personaApplyScenario(entry) {
   const COPY_NAME = 'A_复刻极简主义者'
   const BAD_NAME = '全部非法预设'
   // 内置预设**不声明 language**，所以应用内置后 language 保持磁盘上这份值 ——
-  // 复刻条目（7 个字段全声明）照样逐字段命中，与内置形成真歧义。
+  // 复刻条目（9 个字段全声明）照样逐字段命中，与内置形成真歧义。
   const LANG = 'en'
   writeFileSync(
     join(dshHome, 'soul-config.json'),
@@ -1954,6 +1981,8 @@ async function personaApplyScenario(entry) {
       headingLists: 'more',
       emoji: 'default',
       tables: 'less',
+      warmth: 'default',
+      enthusiasm: 'default',
       replyLength: 'detailed',
       language: LANG,
       customInstructions: 'P-草稿：先给结论，再给依据，不写铺垫。'
@@ -1971,7 +2000,7 @@ async function personaApplyScenario(entry) {
     const used = await callRoute(ctx, '/api/soul/personas/use', { name: NEW_NAME })
     const afterUse = used.body?.config || {}
     push(
-      'P2 紧接着「使用」它 ⇒ 7 个人设字段全部落到活动配置（勾选立即应用真的动了配置）',
+      'P2 紧接着「使用」它 ⇒ 9 个人设字段全部落到活动配置（勾选立即应用真的动了配置）',
       used.status === 200 &&
         PERSONA_FIELDS.every((key) => afterUse[key] === draftNow[key]) &&
         Array.isArray(used.body?.invalid) && used.body.invalid.length === 0,
@@ -2052,6 +2081,22 @@ async function personaApplyScenario(entry) {
       'P10 全部字段非法的预设按 400 失败，且不把它的名字记进 activePersonaName',
       useBad.status === 400 && afterBad.body?.config?.activePersonaName === '极简主义者',
       JSON.stringify({ status: useBad.status, activePersonaName: afterBad.body?.config?.activePersonaName })
+    )
+
+    // 新增的两个特质必须真的进编译结果，且 default 时与新增前逐字一致（零行为变化）。
+    const warm = await callRoute(ctx, '/api/soul/config', { warmth: 'more', enthusiasm: 'less' })
+    const warmPrompt = currentPrompt(ctx)
+    const plain = await callRoute(ctx, '/api/soul/config', { warmth: 'default', enthusiasm: 'default' })
+    const plainPrompt = currentPrompt(ctx)
+    push(
+      'P11 亲切程度 / 热情程度进入编译结果，default 不产生任何文案',
+      warm.status === 200 &&
+        warmPrompt.includes('Warmer and more approachable') &&
+        warmPrompt.includes('Calmer and more composed') &&
+        plain.status === 200 &&
+        !plainPrompt.includes('Warmer and more approachable') &&
+        !plainPrompt.includes('Calmer and more composed'),
+      JSON.stringify({ warm: warm.status, plain: plain.status })
     )
 
   } finally {

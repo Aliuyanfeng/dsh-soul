@@ -112,11 +112,16 @@ grep 实测 14 个调用点（不含定义与注释），全部经过它：
 - `before` / `after` 只装**发生变化的字段**，不是完整配置快照。理由：一次 `style` 改动
   不该在磁盘上留下 4.8 KB；而回滚需要的「改成什么」本来就是逐字段的。
 - `configHash` 是**这次写入之后**配置的指纹，回滚靠它做链式校验（见 §4.4）。
-  指纹只覆盖 `DEFAULT_CONFIG` 的键（代码里的 `AUDIT_FIELDS`），`personas` 刻意不在其中 ——
-  否则「存一个预设」会让「撤销一次 style」因为哈希对不上而被拒绝。
+  指纹只覆盖 `DEFAULT_CONFIG` 减去 `workspaces` 的键（代码里的 `AUDIT_FIELDS`），`personas` 与
+  `workspaces` 都刻意不在其中 —— 否则「存一个预设 / 改一次工作区绑定」会让「撤销一次 style」
+  因为哈希对不上而被拒绝。两者的改动与 `personas` 一样用独立事件块记录。
   哈希前先对键名递归排序再序列化：配置在「写入时构造」与「读盘后重建」两条路径上
   键序可能不同，不排序会算出两个指纹，把正常状态误判成「记录与配置不同步」。
 - `personas` 记录预设库的增删改（见 §4.3），无变化时为 `{ added: [], updated: [], removed: [] }`。
+- `workspaces`（可选，非空才写入）记录工作区绑定事件：`added: [{ workspaceId, override }]`、
+  `updated: [{ workspaceId, before, after }]`、`removed: [{ workspaceId, override }]`。
+  撤销时从当前 `workspaces.scopes` 逆序反向应用这些事件（added 删除、updated 还原 before、removed 还原 override），
+  落到目标条目发生之前；空 scopes 归一化为不写 `workspaces` 字段（与解绑路由一致）。
 - **没有 `fields` 字段**（草案曾有）。`Object.keys(before)` 已经能算出来，
   多存一份就多一处可能与 `before` 不一致的地方；读 JSONL 的人本来就要看 `before`/`after`。
 
@@ -141,7 +146,12 @@ grep 实测 14 个调用点（不含定义与注释），全部经过它：
 它每次保存都会变，算进来会让「原样再存一遍」留下一条假的「覆盖了预设 X」，
 而时间线一旦有假记录就失去可信度。
 
-**整表回滚不恢复预设库，但删除可以单独撤销。** 分开处理的理由：
+> **后续修订（与 `workspaces` 事件同步落地）**：撤销现在也会反向重放被撤销区间内的 `personas`
+> 事件（`added` 删除该新增项，`updated` / `removed` 还原事件里记录的 `entry`），因此「导入预设包」
+> 或误删预设也能随整条撤销一并回退；区间外新建/改过的预设保持不动。下面的单点恢复按钮保留，
+> 作为「不动其它任何记录、只捞回这一个被删预设」的补充入口。
+
+**原先的设计是整表回滚不动预设库，只对删除做单点撤销。** 当时的理由（仍解释了单点恢复为何存在）：
 
 - 「恢复活动配置到那一刻」语义清晰；「把预设库恢复到那一刻」语义不明 ——
   要不要删掉之后新建的？要不要顺带恢复期间删掉的？对**集合**做时间旅行没有唯一解。
@@ -188,7 +198,7 @@ grep 实测 14 个调用点（不含定义与注释），全部经过它：
 追加发生在 `commitConfig` 的**队列任务内、`saveConfig` 成功之后**：
 
 ```
-loadConfig → mutate → diffFields/diffPersonas → saveConfig → recordHistoryEntry
+loadConfig → mutate → diffFields/diffPersonas/diffWorkspaces → saveConfig → recordHistoryEntry
 ```
 
 - 在队列内 ⇒ 追加与写入天然串行，不需要第二次加锁
@@ -198,7 +208,7 @@ loadConfig → mutate → diffFields/diffPersonas → saveConfig → recordHisto
 - **追加失败不让提交失败**：审计是次级设施，一次磁盘满不该让用户连设置都存不了。
   失败记进模块级 `lastHistoryFailure`，由 `GET /api/soul/history` 的 `warning` 字段
   回传给 UI —— 不静默、也不阻塞。
-- **空提交不入账**：`before` + `after` + 预设事件全为空就不写行。
+- **空提交不入账**：`before` + `after` + 预设事件 + 工作区事件全为空就不写行。
   否则用户每点一次「保存设置」都刷一条噪声，列表很快没法看
   （这也是 `normalizeHistoryEntry` 把空条目判为无效的原因 —— 读侧同样拦一遍，
   手改出来的空行也不认）。
@@ -371,7 +381,7 @@ loadConfig → mutate → diffFields/diffPersonas → saveConfig → recordHisto
 | `history.restorePresetDone` | 已恢复预设「{name}」。 |
 | `history.diverged` | 记录与当前配置对不上，无法撤销。可能有人手工改过配置文件。 |
 | `history.warning` | 记录可能不完整：{reason} |
-| `history.footer` | 撤销人设配置，不影响人设预设库。 |
+| `history.footer` | 撤销人设配置、预设库与工作区绑定改动。 |
 
 按钮文案用「撤销」而不是「恢复」，与 §4.4 的语义一致：点一条记录的结果是
 **把这一次改动撤掉**（连同它之后的），不是「切到那天的状态」。

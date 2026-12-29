@@ -166,6 +166,7 @@ import {
 } from './lib/subagent-scope.mjs'
 import {
   findDuplicatePersonas, isBuiltinPersona, builtinPersonaNames, mergePersonas, personaMatches, resolvePersona, declaredPersonaKeys } from './lib/personas.mjs'
+import { applyImportToConfig, exportPayload, validateImportPayload } from './lib/export-import.mjs'
 import { configWriteRefusal, describeConfigFailure, moveAsideConfigFile, readConfigFile, writeConfigFile } from './lib/store.mjs'
 import {
   buildHistoryEntry,
@@ -173,7 +174,9 @@ import {
   createEntryId,
   diffFields,
   diffPersonas,
+  diffWorkspaces,
   findEntryIndex,
+  hasWorkspaceEvents,
   hashConfig,
   historyPathFor,
   MAX_READ_LINES,
@@ -181,7 +184,8 @@ import {
   randomSuffix,
   readHistoryFile,
   recordHistoryEntry,
-  toHistoryResponse
+  toHistoryResponse,
+  workspacesValueOf
 } from './lib/history.mjs'
 
 const name = 'soul'
@@ -371,6 +375,14 @@ const PROMPT_TEXT = {
       more: '在呈现对比、多字段信息或结构化内容时优先使用表格',
       less: '避免使用表格，改用列表或段落文本呈现'
     },
+    warmth: {
+      more: '更友好、更亲近，语气柔和、带有关怀感',
+      less: '更专业、事实性更强，保持客观克制、少做情绪化铺垫'
+    },
+    enthusiasm: {
+      more: '更加活力充沛，语气积极明快、富有感染力',
+      less: '更加冷静沉着，语气平稳克制、不渲染情绪'
+    },
     replyLength: {
       concise: '回答尽量简洁，直击要点，不展开无关内容',
       detailed: '回答尽量详尽，充分展开背景、步骤与推理过程'
@@ -445,6 +457,14 @@ const PROMPT_TEXT = {
     tables: {
       more: 'Prefer tables when presenting comparisons, multi-field or structured information',
       less: 'Avoid tables; use lists or paragraph text instead'
+    },
+    warmth: {
+      more: 'Warmer and more approachable: friendly, gentle and caring in tone',
+      less: 'More professional and fact-focused: objective and restrained, with little emotional padding'
+    },
+    enthusiasm: {
+      more: 'More energetic and upbeat: lively, positive and engaging',
+      less: 'Calmer and more composed: steady, measured and unhurried in tone'
     },
     replyLength: {
       concise: 'Keep answers concise: hit the key points and skip unrelated elaboration',
@@ -528,15 +548,18 @@ function buildUserProfile(config, T) {
   return lines.join('\n')
 }
 
-// 行为块：回复风格和语调 + 特质（标题和列表 / 表情符号 / 表格）+ 回复长度 + 输出语言。
-// 缺项（如 tables=default、replyLength=normal）在文案表中没有对应键，直接跳过、不产生文本，
-// 因此默认配置编译出的提示词与新增这两个维度之前完全一致。
+// 行为块：回复风格和语调 + 特质（标题和列表 / 表情符号 / 表格 / 亲切程度 / 热情程度）
+// + 回复长度 + 输出语言。
+// 缺项（如 tables=default、warmth=default、replyLength=normal）在文案表中没有对应键，
+// 直接跳过、不产生文本，因此默认配置编译出的提示词与新增这两个维度之前完全一致。
 function buildBehavior(config, T) {
   const parts = []
   if (config.style && T.styles[config.style]) parts.push(`${T.styleLabel}${T.styles[config.style]}`)
   if (config.headingLists && T.headingLists[config.headingLists]) parts.push(T.headingLists[config.headingLists])
   if (config.emoji && T.emoji[config.emoji]) parts.push(T.emoji[config.emoji])
   if (config.tables && T.tables[config.tables]) parts.push(T.tables[config.tables])
+  if (config.warmth && T.warmth[config.warmth]) parts.push(T.warmth[config.warmth])
+  if (config.enthusiasm && T.enthusiasm[config.enthusiasm]) parts.push(T.enthusiasm[config.enthusiasm])
   if (config.replyLength && T.replyLength[config.replyLength]) parts.push(T.replyLength[config.replyLength])
   if (config.language && T.replyLanguage[config.language]) parts.push(T.replyLanguage[config.language])
   return parts.join(T.joiner)
@@ -740,6 +763,7 @@ async function auditCommit(current, config, source, maxEntries) {
   try {
     const fields = diffFields(current, config)
     const personas = diffPersonas(current.personas, config.personas)
+    const workspaces = diffWorkspaces(current.workspaces, config.workspaces)
 
     // 「什么都没变」必须在构造条目**之前**判掉，不能靠 buildHistoryEntry 返回 null 来表达。
     // 后者把两种情况混成了同一个返回值：真的没变，和条目因为 shape 不对被拒
@@ -747,7 +771,8 @@ async function auditCommit(current, config, source, maxEntries) {
     // 「配置改了、记录里没有、也没有任何告警」。这条判据把缺陷从静默变响亮。
     const changedAny =
       Object.keys(fields.after).length > 0 ||
-      personas.added.length > 0 || personas.updated.length > 0 || personas.removed.length > 0
+      personas.added.length > 0 || personas.updated.length > 0 || personas.removed.length > 0 ||
+      hasWorkspaceEvents(workspaces)
     if (!changedAny) {
       lastHistoryFailure = null
       return null
@@ -762,7 +787,8 @@ async function auditCommit(current, config, source, maxEntries) {
       configHash: hashConfig(config),
       before: fields.before,
       after: fields.after,
-      personas
+      personas,
+      workspaces
     })
     if (!entry) {
       // 有变化却构造不出条目 ⇒ 一定是调用点的 source/action 没标或标错。
@@ -2785,6 +2811,82 @@ function parseLimit(rawUrl) {
   }
 }
 
+// ==================== 预设包导出 / 导入 ====================
+//
+// 只搬预设库，不碰活动配置与「关于你」（见 lib/export-import.mjs 文件头）。
+// 导入走 commitConfig 唯一漏斗，于是新增的预设被记进审计（personas.added + action='import'），
+// 可在时间线里撤销整次导入。
+function registerTransferRoutes(ctx) {
+  ctx.inject(['webServer'], (wsCtx) => {
+    const send = (res, status, body) => {
+      res.writeHead(status, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(body))
+    }
+
+    wsCtx.webServer.register({
+      kind: 'exact',
+      path: '/api/soul/export',
+      handler: async (req, res) => {
+        if (req.method !== 'GET') {
+          send(res, 405, { ok: false, error: 'Method not allowed' })
+          return
+        }
+        try {
+          // 直接返回纯包（不带 ok 信封）：下载后即为可再次导入的预设包，
+          // 不把 HTTP 响应外壳混进用户保存的文件里。
+          send(res, 200, exportPayload(await loadConfig()))
+        } catch (err) {
+          send(res, 500, { ok: false, error: String(err.message || err) })
+        }
+      }
+    })
+
+    wsCtx.webServer.register({
+      kind: 'exact',
+      path: '/api/soul/import',
+      handler: async (req, res) => {
+        if (req.method !== 'POST') {
+          send(res, 405, { ok: false, error: 'Method not allowed' })
+          return
+        }
+        try {
+          const parsed = await readJsonBody(req)
+          if (!parsed.ok) {
+            send(res, parsed.status, { ok: false, error: parsed.error })
+            return
+          }
+          const verdict = validateImportPayload(parsed.body)
+          if (!verdict.ok) {
+            send(res, 400, {
+              ok: false,
+              error: `预设包不合法：${formatFieldErrors(verdict.errors)}`,
+              errors: verdict.errors
+            })
+            return
+          }
+          // 报告在队列内的 mutate 里算，保证并发导入时回报的是真实合并结果。
+          let report = null
+          const { config: updated, entry } = await commitConfig((current) => {
+            report = applyImportToConfig(current, verdict.payload)
+            return report.config
+          }, { source: 'web', action: 'import' })
+          send(res, 200, {
+            ok: true,
+            added: report.added,
+            conflicts: report.conflicts,
+            unchanged: report.unchanged,
+            entry,
+            ...personaLibrary(updated)
+          })
+        } catch (err) {
+          const status = err && err.httpStatus ? err.httpStatus : 500
+          send(res, status, { ok: false, error: String(err.message || err) })
+        }
+      }
+    })
+  })
+}
+
 // 变更记录的四条路由：列表 / 撤销 / 恢复预设 / 清空。
 //
 // 一律先校验 req.method（同文件其余写路由的规矩，来自 /api/soul/config/reset
@@ -2870,12 +2972,24 @@ function registerHistoryRoutes(ctx) {
             }
             // 补丁为空是**合法**结果（目标那次改动已被后续改动改回来了），
             // 此时不改任何字段、也不会留下记录，由 unchanged 告诉客户端「已经是最新」。
-            if (Object.keys(plan.patch).length === 0) return { ...current }
-            return { ...current, ...plan.patch }
+            if (
+              Object.keys(plan.patch).length === 0 &&
+              !plan.workspaces.changed &&
+              !plan.personas.changed
+            ) return { ...current }
+            const next = { ...current, ...plan.patch }
+            if (plan.workspaces.changed) {
+              next.workspaces = workspacesValueOf(plan.workspaces.scopes)
+            }
+            if (plan.personas.changed) {
+              next.personas = plan.personas.library
+            }
+            return next
           }, { source: 'rollback', action: 'rollback' })
 
-          // 仅影响 Agent 行为的字段变化才刷新提示词注入（与其余写路径同一门控）
-          if (promptChanged.length > 0) refreshPromptAndInject(ctx, updated)
+          // 仅影响 Agent 行为的字段变化才刷新提示词注入（与其余写路径同一门控）。
+          // workspaces 不在 PROMPT_INPUT_FIELDS 里，但改绑会影响装配时的人设，必须单独算。
+          if (promptChanged.length > 0 || changed.includes('workspaces')) refreshPromptAndInject(ctx, updated)
 
           send(res, 200, {
             ok: true,
@@ -2883,7 +2997,7 @@ function registerHistoryRoutes(ctx) {
             changed,
             skipped: plan ? plan.skipped : [],
             reversed: plan ? plan.reversed : [],
-            unchanged: changed.length === 0,
+            unchanged: changed.length === 0 && !(plan && (plan.workspaces.changed || plan.personas.changed)),
             entry,
             deliveryWarning: deliveryProblemText(updated)
           })
@@ -4650,6 +4764,8 @@ const COMMAND_MESSAGES = {
     headingListsLabel: '标题和列表',
     emojiLabel: '表情符号',
     tablesLabel: '表格',
+    warmthLabel: '亲切程度',
+    enthusiasmLabel: '热情程度',
     replyLengthLabel: '回复长度',
     traitNames: {
       default: '默认',
@@ -4736,7 +4852,7 @@ const COMMAND_MESSAGES = {
     saveUsage: '用法：/soul save <名称>（1-30 个字符）',
     useUsage: '用法：/soul use <名称>',
     delUsage: '用法：/soul del <名称>',
-    setUsage: '用法：/soul set key=value ...（可用字段：enabled / style / headingLists / emoji / tables / replyLength / language / nickname / occupation / bio / customInstructions / trailEnabled / trailColor / trailSpeed / trailWidth）',
+    setUsage: '用法：/soul set key=value ...（可用字段：enabled / style / headingLists / emoji / tables / warmth / enthusiasm / replyLength / language / nickname / occupation / bio / customInstructions / trailEnabled / trailColor / trailSpeed / trailWidth）',
     unknownField: '未知配置项',
     invalidBoolean: (key, value) => `${key} 取值必须为 true / false（收到：${JSON.stringify(value)}）`,
     setNoChanges: '配置无变化，未做修改',
@@ -4774,6 +4890,8 @@ const COMMAND_MESSAGES = {
     headingListsLabel: 'Headings & lists',
     emojiLabel: 'Emoji',
     tablesLabel: 'Tables',
+    warmthLabel: 'Warmth',
+    enthusiasmLabel: 'Enthusiasm',
     replyLengthLabel: 'Reply length',
     traitNames: {
       default: 'Default',
@@ -4853,7 +4971,7 @@ const COMMAND_MESSAGES = {
     saveUsage: 'Usage: /soul save <name> (1-30 chars)',
     useUsage: 'Usage: /soul use <name>',
     delUsage: 'Usage: /soul del <name>',
-    setUsage: 'Usage: /soul set key=value ... (fields: enabled / style / headingLists / emoji / tables / replyLength / language / nickname / occupation / bio / customInstructions / trailEnabled / trailColor / trailSpeed / trailWidth)',
+    setUsage: 'Usage: /soul set key=value ... (fields: enabled / style / headingLists / emoji / tables / warmth / enthusiasm / replyLength / language / nickname / occupation / bio / customInstructions / trailEnabled / trailColor / trailSpeed / trailWidth)',
     unknownField: 'Unknown field',
     invalidBoolean: (key, value) => `${key} must be true or false (got: ${JSON.stringify(value)})`,
     setNoChanges: 'No config changes to apply',
@@ -4978,6 +5096,8 @@ function registerCommands(ctx) {
               `${t.headingListsLabel}=${t.traitNames[config.headingLists] || config.headingLists}`,
               `${t.emojiLabel}=${t.traitNames[config.emoji] || config.emoji}`,
               `${t.tablesLabel}=${t.traitNames[config.tables] || config.tables}`,
+              `${t.warmthLabel}=${t.traitNames[config.warmth] || config.warmth}`,
+              `${t.enthusiasmLabel}=${t.traitNames[config.enthusiasm] || config.enthusiasm}`,
               `${t.replyLengthLabel}=${t.replyLengthNames[config.replyLength] || config.replyLength}`
             ].join(t.listSep)
             // fork(ru)/fork(ja): показываем текст, который реально уйдёт в промпт — для
@@ -5492,6 +5612,16 @@ function registerTools(ctx) {
             enum: TRAIT_VALUES,
             description: '特质·表格：default=默认，more=增强（呈现对比、多字段或结构化信息时优先使用表格），less=减弱（避免表格，改用列表或段落文本）。/ Table usage.'
           },
+          warmth: {
+            type: 'string',
+            enum: TRAIT_VALUES,
+            description: '特质·亲切程度：default=默认，more=增强（更友好、更亲近），less=减弱（更专业、事实性更强）。/ Warmth of tone.'
+          },
+          enthusiasm: {
+            type: 'string',
+            enum: TRAIT_VALUES,
+            description: '特质·热情程度：default=默认，more=增强（更加活力充沛），less=减弱（更加冷静沉着）。/ Enthusiasm of tone.'
+          },
           replyLength: {
             type: 'string',
             enum: REPLY_LENGTH_VALUES,
@@ -5528,6 +5658,8 @@ function registerTools(ctx) {
                   headingLists: { type: 'string' },
                   emoji: { type: 'string' },
                   tables: { type: 'string' },
+                  warmth: { type: 'string' },
+                  enthusiasm: { type: 'string' },
                   replyLength: { type: 'string' },
                   customInstructions: { type: 'string' },
                 },
@@ -5690,6 +5822,8 @@ function registerTools(ctx) {
           headingLists: { type: 'string', enum: TRAIT_VALUES, description: '特质·标题和列表。/ Headings & lists.' },
           emoji: { type: 'string', enum: TRAIT_VALUES, description: '特质·表情符号。/ Emoji usage.' },
           tables: { type: 'string', enum: TRAIT_VALUES, description: '特质·表格。/ Table usage.' },
+          warmth: { type: 'string', enum: TRAIT_VALUES, description: '特质·亲切程度。/ Warmth of tone.' },
+          enthusiasm: { type: 'string', enum: TRAIT_VALUES, description: '特质·热情程度。/ Enthusiasm of tone.' },
           replyLength: { type: 'string', enum: REPLY_LENGTH_VALUES, description: '回复长度偏好。/ Reply length.' },
           customInstructions: { type: 'string', description: '这个子代理的角色设定（一句话说清它是谁、负责什么）。/ Role instructions for this subagent.' },
           clear: { type: 'boolean', description: '清除该子代理的全部人设（回到「没有人设」）。/ Clear the whole persona of this subagent.' },
@@ -5715,6 +5849,8 @@ function registerTools(ctx) {
                   headingLists: { type: 'string' },
                   emoji: { type: 'string' },
                   tables: { type: 'string' },
+                  warmth: { type: 'string' },
+                  enthusiasm: { type: 'string' },
                   replyLength: { type: 'string' },
                   customInstructions: { type: 'string' }
                 }
@@ -5919,6 +6055,7 @@ export async function apply(ctx) {
   registerRoutes(ctx)
   registerQuoteBinding(ctx)
   registerPersonaRoutes(ctx)
+  registerTransferRoutes(ctx)
   registerHistoryRoutes(ctx)
   registerBindingRoutes(ctx)
   registerWorkspaceRoutes(ctx)

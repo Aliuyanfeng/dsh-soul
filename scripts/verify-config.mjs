@@ -1055,6 +1055,8 @@ check('内置人设的枚举值与文本长度合法，且都有自定义指令'
     headingLists: TRAIT_VALUES,
     emoji: TRAIT_VALUES,
     tables: TRAIT_VALUES,
+    warmth: TRAIT_VALUES,
+    enthusiasm: TRAIT_VALUES,
     replyLength: REPLY_LENGTH_VALUES
   }
   const view = mergePersonas(null)
@@ -1239,7 +1241,7 @@ check('客户端摘要覆盖的字段集合固定', () => {
   const block = clientCode.match(/const META_FIELD_VALUES = \{([\s\S]*?)\}/)
   assert.ok(block, '客户端缺少 META_FIELD_VALUES')
   const fields = [...block[1].matchAll(/(\w+):/g)].map((m) => m[1]).sort()
-  assert.deepEqual(fields, ['emoji', 'headingLists', 'language', 'replyLength', 'tables'])
+  assert.deepEqual(fields, ['emoji', 'enthusiasm', 'headingLists', 'language', 'replyLength', 'tables', 'warmth'])
 })
 
 check('客户端为内置预设提供四语文案键', () => {
@@ -2702,6 +2704,7 @@ check('提交即留痕：唯一漏斗的每个调用点都自带来源归属', (
     ["{ source: 'service', action: 'reset' }", 'soulConfig.resetConfig'],
     ["{ source: 'rollback', action: 'rollback' }", 'HTTP 撤销'],
     ["{ source: 'restorePersona', action: 'restorePreset' }", 'HTTP 恢复预设'],
+    ["{ source: 'web', action: 'import' }", 'HTTP 导入预设包'],
     // 0.9.0：工作区覆盖的两条写入路径（绑定 / 解绑）。
     // 两者都走 commitConfig —— 所以它们**也进审计**：用户改了「这个项目用什么人设」，
     // 在变更记录里应当可查（这与 workspaces 字段不进 AUDIT_FIELDS 不矛盾：
@@ -2851,10 +2854,12 @@ check('变更记录四条路由：方法校验、撤销语义、恢复预设的�
   assert.match(rollback, /plan\.reason === 'missing'[\s\S]*?throw httpError\(400/, '找不到 id 应回 400')
   assert.match(rollback, /throw httpError\(409,/, '记录与配置对不上应回 409（不给一个猜出来的结果）')
   assert.ok(
-    /Object\.keys\(plan\.patch\)\.length === 0\) return \{ \.\.\.current \}/.test(rollback),
+    /Object\.keys\(plan\.patch\)\.length === 0[^\)]*\) return \{ \.\.\.current \}/.test(rollback),
     '补丁为空是合法结果（目标改动已被后续改回来），应原样返回而不是报错'
   )
-  assert.match(rollback, /promptChanged\.length > 0\) refreshPromptAndInject/, '撤销后必须按同一门控刷新提示词')
+  assert.match(rollback, /promptChanged\.length > 0.*\) refreshPromptAndInject/, '撤销后必须按同一门控刷新提示词')
+  assert.match(rollback, /plan\.workspaces\.changed/, '撤销必须应用工作区事件回滚（否则改绑撤销不了）')
+  assert.match(rollback, /changed\.includes\('workspaces'\)/, '工作区改绑不在 PROMPT_INPUT_FIELDS 里，撤销后必须单独刷新提示词')
 
   const restore = indexCode.match(/path: '\/api\/soul\/history\/restore-persona'[\s\S]*?\n    \}\)/)?.[0] ?? ''
   assert.match(restore, /sanitizePersonaName\(item\.name\)/, '恢复预设必须重新校验名字（记录是不可信输入）')
@@ -3067,13 +3072,14 @@ check('每种语言的文案表覆盖全部枚举取值（风格 / 特质 / 篇�
     ['headingLists', TRAIT_VALUES],
     ['emoji', TRAIT_VALUES],
     ['tables', TRAIT_VALUES],
+    ['warmth', TRAIT_VALUES],
+    ['enthusiasm', TRAIT_VALUES],
     ['replyLength', REPLY_LENGTH_VALUES]
   ]
   const tables = [
     ['zh', langTableText(indexSource, 'PROMPT_TEXT', 'zh')],
     ['en', langTableText(indexSource, 'PROMPT_TEXT', 'en')],
-    ['ru', extractObject(promptRuSource, 'export const PROMPT_TEXT_RU = {')],
-    ['ja', extractObject(promptJaSource, 'export const PROMPT_TEXT_JA = {')]
+    ...LOCALIZED_PROMPT_TABLES.map(({ lang, source, textExport }) => [lang, extractObject(source, textExport)])
   ]
   for (const [name, text] of tables) {
     for (const [field, values] of groups) {
@@ -3346,13 +3352,13 @@ check('set_persona 接入宿主原生审批（三态 + 文本退化）', () => {
   )
 })
 
-check('每个内置预设都声明全 6 个人格维度（language 豁免）', () => {
+check('每个内置预设都声明全 8 个人格维度（language 豁免）', () => {
   // 声明列表同时驱动应用与匹配，两者需求相反：应用希望「少声明不越权」，
   // 匹配希望「全声明才严格」。早期只声明要改的维度 ⇒ 匹配退化成宽松比较：
   // 改一个未声明的特质后 ★ 仍挂着，且同一动作结果随预设而变（实测：改 emoji
   // 在「极简主义者」上丢 ★、在「苏格拉底式提问者」上不丢）⇒ 用户无法形成稳定预期。
   // 现统一为全量声明，语义单一：**改任何特质 ⇒ 不再属于该预设**。
-  const DIMS = ['style', 'headingLists', 'emoji', 'tables', 'replyLength', 'customInstructions']
+  const DIMS = ['style', 'headingLists', 'emoji', 'tables', 'warmth', 'enthusiasm', 'replyLength', 'customInstructions']
   const view = mergePersonas(null)
   for (const name of builtinPersonaNames()) {
     const declared = declaredPersonaKeys(view[name]).filter((k) => k !== 'language')
@@ -3541,7 +3547,7 @@ check('卡背（详情面）展示全部维度与全文，且不动卡片 transf
   // 两个面都要隐藏背面，否则会看到反面内容的镜像
   assert.match(cssBlock.match(/\.soul-persona-face\{([^}]*)\}/)?.[1] ?? '', /backface-visibility:hidden/, '面须 backface-visibility:hidden')
   // ③ 背面必须由维度 key 列表驱动渲染（写死易漏项）
-  assert.match(clientSource, /const PERSONA_DIM_KEYS = \['style', 'headingLists', 'emoji', 'tables', 'replyLength', 'language'\]/, '缺少维度 key 列表')
+  assert.match(clientSource, /const PERSONA_DIM_KEYS = \['style', 'headingLists', 'emoji', 'tables', 'warmth', 'enthusiasm', 'replyLength', 'language'\]/, '缺少维度 key 列表')
   assert.match(backBlock, /PERSONA_DIM_KEYS\.map/, '背面应由 PERSONA_DIM_KEYS 驱动渲染')
   // ④ 全文**不截断**（正面才截断）
   // 0.9.0-d 起提到模块级（personaFullTextOf，多一个 t 参数）—— 会话 tab 的右栏详情
@@ -3778,6 +3784,8 @@ check('变更记录分组：字段标签覆盖全部审计字段，且只渲染�
     ['headingLists', 'TRAIT_VALUES'],
     ['emoji', 'TRAIT_VALUES'],
     ['tables', 'TRAIT_VALUES'],
+    ['warmth', 'TRAIT_VALUES'],
+    ['enthusiasm', 'TRAIT_VALUES'],
     ['replyLength', 'REPLY_LENGTH_VALUES'],
     ['trailSpeed', 'TRAIL_SPEED_VALUES'],
     ['trailWidth', 'TRAIL_WIDTH_VALUES']
@@ -3794,6 +3802,13 @@ check('变更记录分组：字段标签覆盖全部审计字段，且只渲染�
   assert.ok(listBlock !== '', '找不到变更记录列表的渲染')
   assert.equal(/\.reverse\(\)|\.sort\(/.test(listBlock), false,
     '变更记录列表不得在客户端重排 —— 服务端已经按时间倒序返回')
+  // 时间线应为横向轴 + 圆点，而不是纯文字竖排列表；详情面板在轴下方独占整行
+  assert.match(clientCode, /\.soul-history-list\{display:flex;flex-direction:row/,
+    '变更记录应为横向时间线（水平轴排布），不得退回纯文字竖排列表')
+  assert.match(clientCode, /\.soul-history-axis::before\{content:"";position:absolute;left:50%/,
+    '横向时间线缺少节点间的连接轴')
+  assert.match(clientCode, /\.soul-history-dot\{position:relative;z-index:1/,
+    '横向时间线缺少节点圆点')
   // 时间必须是相对时间：记录里存的是 ISO 字符串，直接画出来没人读得下去。
   assert.match(clientCode, /const historyTimeText = \(rawAt\)/, '缺少相对时间格式化函数')
   assert.match(clientCode, /!Number\.isFinite\(at\)\) return String\(rawAt\)/,
@@ -3812,9 +3827,36 @@ check('变更记录分组：字段标签覆盖全部审计字段，且只渲染�
   // 展开详情必须是「展开即全文」：原值块 + 新值块各自铺开，长文本换行显示。
   assert.match(clientCode, /soul-history-diff-value/, '展开详情缺少全文值块（.soul-history-diff-value）')
   assert.match(clientCode, /soul-history-diff-tag/, '值块前必须有「原值/新值」标签（.soul-history-diff-tag）')
+  assert.match(clientCode, /\.soul-detail-history\{margin-top:16px;display:flex/,
+    '工作区人设 / 变更记录 / 会话覆盖清理三块须统一 16px 上边距')
+  // 明细行应为卡片式两列对照，原值 / 新值各有视觉区分，不得退回无层级的纯文字堆叠
+  assert.match(clientCode, /\.soul-history-diff-row\{display:grid;grid-template-columns:repeat\(auto-fit,minmax\(200px,1fr\)\)/,
+    '明细行应为卡片式「原值 / 新值」两列对照')
+  assert.match(clientCode, /\.soul-history-diff-cell\[data-side="from"\]/, '原值块缺少视觉区分')
+  assert.match(clientCode, /\.soul-history-diff-cell\[data-side="to"\]/, '新值块缺少视觉区分')
   // 旧的 grid + 箭头布局已被竖排全文取代；残留的 from/to 箭头类名说明只改了一半。
   assert.equal(/soul-history-diff-from|soul-history-diff-to|soul-history-diff-arrow/.test(clientCode), false,
     '旧的 88px 网格省略布局残留（soul-history-diff-from/to/arrow）—— 全文块已取代它')
+  // 工作区人设：自适应网格卡片，默认无底色，已绑定卡片按所绑预设铺插画（走 PersonaArt 的 blob 通道）
+  assert.match(clientCode, /\.soul-ws-list\{display:grid;grid-template-columns:repeat\(auto-fill,minmax\(220px,1fr\)\)/,
+    '工作区人设应为自适应网格卡片，而非竖排列表')
+  assert.match(clientCode, /\.soul-ws-card\{[^}]*background:transparent/,
+    '工作区卡片默认不得有背景色')
+  assert.match(clientCode, /\.soul-ws-card-art\{position:absolute;inset:0/,
+    '工作区卡片缺少插画背景层')
+  assert.match(clientCode, /e\(PersonaArt, \{ name: ws\.persona, className: 'soul-ws-card-art-img' \}\)/,
+    '工作区卡片插画应复用 PersonaArt（走 fetch→blob 通道）')
+  // 详情页三大块的标题要明显大于正文，且与正文之间有分隔线
+  assert.match(clientCode, /\.soul-detail-history-title\{margin:0;font-size:16px;font-weight:600/,
+    '详情页区块标题应明显大于正文')
+  assert.match(clientCode, /\.soul-detail-overview-title\{margin:0;font-size:16px;font-weight:600/,
+    '「Soul 人设总览」标题须与其余区块同规格')
+  assert.match(clientCode, /\.soul-detail-history-head\{[^}]*border-bottom:\.5px solid var\(--dsw-alias-border-l2\)/,
+    '详情页区块标题下方应有分隔线，与正文区分')
+  assert.match(clientCode, /\.soul-ws-title\{font-size:15px;line-height:22px;font-weight:600/,
+    '工作区卡片名称应加粗加大，与路径/状态等正文区分')
+  assert.match(clientCode, /\.soul-detail-history-tools\{margin-left:auto;display:flex/,
+    '保留条数与清空记录应组成标题行右侧的 flex 工具组')
 })
 
 // ---------- 工作区绑定（0.8.1-b）----------
@@ -4290,7 +4332,7 @@ check('0.9.0-q 保存预设的重复门禁：投影比较 + 两条入口共用 +
   assert.ok(zq, '前置条件：内置「自驱型协作者」存在')
   // 全字段快照（模拟「存为预设」存下的内容：遍历全部 PERSONA_FIELDS）
   const snapshot = {}
-  for (const key of ['style', 'headingLists', 'emoji', 'tables', 'replyLength', 'language', 'customInstructions']) {
+  for (const key of ['style', 'headingLists', 'emoji', 'tables', 'warmth', 'enthusiasm', 'replyLength', 'language', 'customInstructions']) {
     snapshot[key] = zq[key] !== undefined ? zq[key] : 'default'
   }
   assert.equal(

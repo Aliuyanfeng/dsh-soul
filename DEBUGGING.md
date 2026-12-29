@@ -203,26 +203,35 @@ curl.exe -s "http://127.0.0.1:3080/plugins/soul/client.js" | Select-String "soul
 
 ### 3.6) `npm run verify` 里的「跳过」与「假绿」
 
-`npm run verify` 串了 **10 个脚本**，按「由浅入深」四层排列：
+`npm run verify` 串了 **21 个脚本**，按「由浅入深」排列：
 
-| 层 | 脚本 | 断言数 | 会不会跳过 |
+| 层 | 脚本 | 声明断言数 | 会不会跳过 |
 | --- | --- | --- | --- |
-| 纯函数 / 契约 | `verify-config` | 153 | 否（本机未装 DSH 时，set_persona 的行为层那 1 项跳过） |
+| 纯函数 / 契约 | `verify-config` | 190 | 不整脚本跳过；本机未装宿主包时个别项 `skipNote`（`--strict` 下判失败） |
 | 持久化行为 | `verify-store` | 18 | 仅 1 项（平台不提供 inode 时） |
-| 持久化行为 | `verify-history` | 43 | 否 |
-| 纯函数（工作区绑定） | `verify-bindings` | 47 | 否 |
-| 纯函数（三级作用域） | `verify-scope` | 21 | 否 |
-| 纯函数 + 文件系统（会话覆盖与回收状态机） | `verify-session-scope` | 23 | 否 |
-| 客户端行为 | `verify-client` | 43 | 否 |
-| 端到端（保存 → 两条通道；变更记录四条路由；工作区绑定路由；**三级作用域真挂载**） | `verify-e2e-prompt` | 100 | 否 |
+| 持久化行为 | `verify-history` | 49 | 否 |
+| 纯函数（目录绑定） | `verify-bindings` | 48 | 否 |
+| 纯函数（三级作用域） | `verify-scope` | 22 | 否 |
+| 纯函数 + 文件系统（会话覆盖与回收状态机） | `verify-session-scope` | 24 | 否 |
+| 子代理继承 | `verify-subagent-scope` | 33 | 否 |
+| 会话目录键解析 | `verify-session-dir` | 13 | 否 |
+| 引用真绑定 | `verify-quote-binding` | 11 | 否 |
+| 引用端到端绑定 | `verify-e2e-binding` | 10 | 否 |
+| 引用来源契约 | `verify-quote-binding-source` | 5 | 否 |
+| 引用投递 | `verify-quote-delivery` | 8 | 否 |
+| 侧栏可见性 | `verify-sidebar-visibility` | 16 | 否 |
+| 客户端行为 | `verify-client` | 139 | 否 |
+| 端到端（提示词双通道、变更记录、工作区绑定与三级作用域真挂载） | `verify-e2e-prompt` | 155 | 不整脚本跳过；建不了 junction / symlink 时 W11–W13 合并按 `skipNote` 少跑 1 项 |
+| 预设包导入导出 | `verify-transfer` | 9 | 否 |
 | 宿主实现 | `verify-live-prompt` | 20 | 定位不到 DSH 时整脚本跳过 |
 | 版本兼容 | `verify-compat` | 10（声明数；未执行项按 `skipNote` 从声明数里下修后对账） | 定位不到 DSH 时整脚本跳过 |
+| 插画工具 | `verify-art` | 14 | 否 |
 | 渲染层 | `verify-trail` | 11 | 起不来浏览器时整脚本跳过 |
-| 渲染层 | `verify-nav-icon` | 16（含 6 项判断力自检） | 同上 |
+| 渲染层 | `verify-nav-icon` | 16（含判断力自检） | 同上 |
 
-合计 **506 项**（其中 `verify-compat` 的 10 项在定位不到 DSH 时整脚本跳过、`verify-trail` 的 11 项同上）。
+合计 **821 项**名义断言（其中 `verify-live-prompt` 20、`verify-compat` 10、`verify-trail` 11、`verify-nav-icon` 16 共 57 项可能整脚本跳过）。
 
-也可以单跑一层：`npm run verify:config` / `verify:store` / `verify:history` / `verify:bindings` / `verify:client` / `verify:e2e` / `verify:host` / `verify:compat` / `verify:trail` / `verify:nav-icon`。
+也可以单跑一层：`npm run verify:config` / `verify:store` / `verify:history` / `verify:transfer` / `verify:bindings` / `verify:scope` / `verify:session-scope` / `verify:client` / `verify:e2e` / `verify:host` / `verify:compat` / `verify:trail` / `verify:nav-icon` / `verify:art`（其余脚本可直接 `node scripts/verify-<名>.mjs`）。
 
 **跳过也是退出码 0** —— 所以整条链看起来一片绿，实际可能少了 50+ 项断言。0.7.1 起：
 
@@ -236,7 +245,7 @@ curl.exe -s "http://127.0.0.1:3080/plugins/soul/client.js" | Select-String "soul
 
 `verify-trail` / `verify-nav-icon` 覆盖的是**渲染层**（DOM 里的 SVG），而设置页的**交互行为**此前只有「源文本契约」——即断言 `client/index.mjs` 里出现了某段写法。那种断言证明不了运行时真的走了那条分支：把 `if (!payload)` 改成常量、或让 `resetConfig` 永不返回 `undefined`，源码看起来依然正确。
 
-`verify-client` 把**真实的 `client/index.mjs` 原样载入**（不复制、不裁剪），在纯 Node 里用一小撮 React 垫片 + 假 `window` / `document` / `fetch` / 定时器跑真实的 `apply(ctx)`，然后**像用户一样点按钮**，断言**用户实际会看到的那句提示**。33 个用例守着两类东西：0.7.1 修过而此前没有行为回归看护的几处，以及 0.8.0 / 0.8.1 新增的「变更记录」与「工作区绑定」分组：
+`verify-client` 把**真实的 `client/index.mjs` 原样载入**（不复制、不裁剪），在纯 Node 里用一小撮 React 垫片 + 假 `window` / `document` / `fetch` / 定时器跑真实的 `apply(ctx)`，然后**像用户一样点按钮**，断言**用户实际会看到的那句提示**。139 项检查覆盖 0.7.1 以来的历史回归，以及「变更记录」「人设预设」「导入导出」等交互：
 
 | 用例 | 守的是什么 |
 | --- | --- |
@@ -253,7 +262,8 @@ curl.exe -s "http://127.0.0.1:3080/plugins/soul/client.js" | Select-String "soul
 | C17 / C19 | 应用预设成功后清掉上一轮的失败提示；表单必须跟随 store 且保存按钮不得误亮（「应用预设后被保存打回默认」那条 bug 的行为回归） |
 | C21 | 底栏展示当前人设，未匹配时显示「自定义」 |
 | C23 | 全局轮询注册在装配层（不依赖设置页是否挂载） |
-| C24–C28 | 变更记录：不展开不拉取 / 展开后按记录渲染时间·来源·字段名 / 原值→新值逐行（含空值与枚举外取值）/ 撤销与清空都走内联二次确认 / 超 20 条折叠、`warning` 不得被当成失败；C28 另守「设置页只留展开区里的说明块，不得挂回折叠标题旁」 |
+| C24–C28 | 变更记录：横向时间线（水平轴 + 圆点 + 选中高亮，明细在轴下方独占整行）/ 进入详情页即拉取并渲染时间·来源·字段/预设/工作区事件摘要（导入记录显示独立「导入预设」徽标）/ 原值→新值逐行（含空值、枚举外取值，以及预设/工作区事件的结构化明细，不编造未记录的一侧）/ 撤销与清空都走内联二次确认 / 分页、`warning` 不得被当成失败；C28 另守「设置页只留展开区里的说明块，不得挂回折叠标题旁」 |
+| C145 | 预设包迁移：入口只出现在「高级选项」折叠体内（人设预设组与首屏都没有）、按钮为宿主 ui.Button 默认 md 尺寸 + outline；「重置默认」与确认钮带 `soul-button-danger`（改 `--dsh-button-outline-color`）；导出走 GET 纯包下载、导入 POST 裸包后回填预设库 store 并就地绿字提示（重选同文件可触发）、失败红字压过旧绿字 |
 | C29–C33 | 工作区绑定（0.8.1-d）：不展开不发请求、展开才拉一次 / 当前目录卡区分「直接绑定」与「继承自上级」且只高亮生效链上的行 / 点选与手输填同一字段、空目录不发请求、成功后清空输入并提示、`uiWorkspace` 缺席时降级为手输 / 点选失败后不再给按钮并把文案换成「请手动粘贴」、解绑走内联二次确认 / `uiWorkspace` 走动态 `inject`、静态依赖表不得含它 |
 | C34 | 保留条数归位：变更记录区块里有它（四档、初始值来自配置）、改一次只发**这一个字段**并当场出绿字；设置页的每个分组里都不得再出现它 |
 | C35 | 「工作区绑定」分组在 0.8.0 前被撤下：逐个分组展开，标题与主体（`.soul-bindings`）都不得出现。**注意这条要喂一条真数据**——空态测不出问题，分组被加回来时两者文本可能都是空的 |

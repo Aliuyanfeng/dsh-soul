@@ -27,7 +27,7 @@ import { findHookOrderViolations } from './lib/hook-order.mjs'
 
 // 基线运行应跑出的断言数。本脚本没有环境相关跳过（客户端源码与 Node 都在），
 // 所以链里的 `--strict` 对它无额外语义；数字由下面的 assertCount 守住。
-const EXPECTED_ASSERTIONS = 138
+const EXPECTED_ASSERTIONS = 139
 
 // 内置的界面语言词典（按书写顺序）。这是加语言时唯一需要手改的清单：
 // 少写一门，C134 就不会检查它；多写一门而没有对应词典，C134 会直接报「找不到词典」。
@@ -796,6 +796,8 @@ const CONFIG = {
   headingLists: 'default',
   emoji: 'default',
   tables: 'default',
+  warmth: 'default',
+  enthusiasm: 'default',
   replyLength: 'normal',
   language: 'zh',
   customInstructions: '',
@@ -2409,7 +2411,12 @@ await check('C20 点叠层侧边卡只翻页、不翻面（整面点击必须限
         at: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
         source: 'command',
         action: 'set',
-        personas: { added: ['头脑风暴伙伴'], updated: [], removed: [{ name: '极简主义者', entry: { style: 'efficient' } }] }
+        personas: { added: ['头脑风暴伙伴'], updated: [], removed: [{ name: '极简主义者', entry: { style: 'efficient' } }] },
+        workspaces: {
+          added: [{ workspaceId: 'ws-new', override: { style: 'casual' } }],
+          updated: [{ workspaceId: 'ws-re', before: { style: 'casual' }, after: { style: 'roast' } }],
+          removed: [{ workspaceId: 'ws-gone', override: { style: 'efficient' } }]
+        }
       }),
       // 刻意给一条「未来」的记录：服务端时钟略快或本机时钟回拨时真的会出现。
       // 时间差算出来是负数，显示「-1 分钟前」会让人以为记录坏了。
@@ -2421,6 +2428,13 @@ await check('C20 点叠层侧边卡只翻页、不翻面（整面点击必须限
         label: '苏格拉底式提问者',
         before: { style: 'professional' },
         after: { style: 'casual' }
+      }),
+      // 导入包：服务端仍记 source: 'web'，但徽标必须和手动网页保存分开
+      historyEntry({
+        id: 'ddd-4',
+        source: 'web',
+        action: 'import',
+        personas: { added: ['导入的预设'], updated: [], removed: [] }
       })
     ]
     const world = await boot()
@@ -2454,12 +2468,12 @@ await check('C20 点叠层侧边卡只翻页、不翻面（整面点击必须限
 
     // ③ 顶部计数：上限由服务端带回，客户端不写死
     assert.equal(textOf(findAllByClass(tree, 'soul-detail-history-count')[0]),
-      zh['history.summary'].replace('{count}', '3').replace('{max}', '50'),
+      zh['history.summary'].replace('{count}', '4').replace('{max}', '50'),
       '计数行必须用服务端带回的条数与条数上限')
 
     // ④ 每条行摘要：相对时间 · 来源 · 涉及字段（字段名复用设置页既有文案）
     const items = findAllByClass(tree, 'soul-history-item')
-    assert.equal(items.length, 3, `应渲染 3 条记录，实际 ${items.length}`)
+    assert.equal(items.length, 4, `应渲染 4 条记录，实际 ${items.length}`)
     assert.equal(textOf(findAllByClass(items[0], 'soul-history-time')[0]), '1 分钟前')
     assert.equal(textOf(findAllByClass(items[0], 'soul-history-source')[0]), zh['history.source.web'])
     assert.equal(textOf(findAllByClass(items[0], 'soul-history-fields')[0]),
@@ -2467,9 +2481,14 @@ await check('C20 点叠层侧边卡只翻页、不翻面（整面点击必须限
     assert.equal(items[0].props['data-source'], 'web', '行上带来源标识，供按来源取样式')
     assert.equal(textOf(findAllByClass(items[1], 'soul-history-time')[0]), '3 小时前')
     assert.equal(textOf(findAllByClass(items[1], 'soul-history-fields')[0]),
-      zh['history.fields'].replace('{fields}',
-        `${zh['history.personasAdded'].replace('{names}', '头脑风暴伙伴')}、${zh['history.personasRemoved'].replace('{names}', '极简主义者')}`),
-      '只有预设事件的记录也得有一句「涉及 …」，否则末尾悬着一个空壳')
+      zh['history.fields'].replace('{fields}', [
+        zh['history.personasAdded'].replace('{names}', '头脑风暴伙伴'),
+        zh['history.personasRemoved'].replace('{names}', '极简主义者'),
+        zh['history.workspacesBound'].replace('{names}', 'ws-new'),
+        zh['history.workspacesUnbound'].replace('{names}', 'ws-gone'),
+        zh['history.workspacesRebound'].replace('{names}', 'ws-re')
+      ].join('、')),
+      '预设事件与工作区绑定事件都必须出现在折叠摘要里，不能只记字段差分')
     assert.equal(textOf(findAllByClass(items[2], 'soul-history-time')[0]), zh['history.timeJustNow'],
       '时间差为负（时钟回拨/服务端稍快）必须归入「刚刚」，不能显示「-1 分钟前」')
     // ④b label（预设名）必须出现在折叠摘要里 —— 不然「应用预设 · 风格」答不了「应用的是什么」；
@@ -2478,6 +2497,9 @@ await check('C20 点叠层侧边卡只翻页、不翻面（整面点击必须限
       zh['history.fields'].replace('{fields}',
         `${zh['history.labelSuffix'].replace('{label}', '苏格拉底式提问者')}、${zh['field.style']}`),
       '应用预设的记录必须在摘要里带预设名')
+    // ④c 导入记录（source: 'web', action: 'import'）必须有独立来源徽标，不能混进「网页保存」
+    assert.equal(textOf(findAllByClass(items[3], 'soul-history-source')[0]), zh['history.source.import'],
+      '导入预设包的记录必须显示独立的导入来源徽标')
 
     // ⑤ 拉取失败必须留下痕迹：否则永远停在「加载中」，与「真的没有记录」无从区分
     const bad = await boot()
@@ -2491,7 +2513,7 @@ await check('C20 点叠层侧边卡只翻页、不翻面（整面点击必须限
       bad.dicts.zh['accordion.loadFailed'], '失败时计数行必须显示「加载失败」')
   })
 
-  await check('C25 变更记录展开：原值→新值、空值占位、预设事件与恢复入口', async () => {
+  await check('C25 变更记录展开：原值→新值、空值占位、预设/工作区事件明细与恢复入口', async () => {
     const entries = [
       historyEntry({
         id: 'ct-1',
@@ -2512,6 +2534,26 @@ await check('C20 点叠层侧边卡只翻页、不翻面（整面点击必须限
         source: 'command',
         action: 'deletePreset',
         personas: { added: [], updated: [], removed: [{ name: '极简主义者', entry: { style: 'efficient' } }] }
+      }),
+      historyEntry({
+        id: 'ct-3',
+        at: new Date(Date.now() - 30 * 1000).toISOString(),
+        source: 'web',
+        action: 'savePreset',
+        personas: {
+          added: ['新建预设'],
+          updated: [{ name: '幽默预设', entry: { style: 'efficient' } }],
+          removed: []
+        },
+        workspaces: {
+          added: [{ workspaceId: 'ws-new', override: { style: 'casual', __persona: '幽默风趣' } }],
+          updated: [{
+            workspaceId: 'ws-re',
+            before: { __persona: '极简主义者', style: 'efficient' },
+            after: { __persona: '资深架构师', style: 'professional' }
+          }],
+          removed: [{ workspaceId: 'ws-gone', override: { style: 'roast' } }]
+        }
       })
     ]
     const world = await boot()
@@ -2521,6 +2563,10 @@ await check('C20 点叠层侧边卡只翻页、不翻面（整面点击必须限
 
     // ① 默认不收开任何一行：20 条全铺开会比详情页还长
     assert.equal(findAllByClass(tree, 'soul-history-detail').length, 0, '默认不得展开任何一条记录')
+    // 横向时间线：每个节点带轴线圆点，选中态高亮，详情面板在横轴下方独立铺开
+    const timelineItems = findAllByClass(tree, 'soul-history-item')
+    assert.equal(findAllByClass(tree, 'soul-history-axis').length, timelineItems.length, '每个节点都应有时间轴圆点')
+    assert.equal(findAllByClass(tree, 'soul-history-dot').length, timelineItems.length, '节点圆点不得缺失')
     // ② 「恢复此预设」只给删过预设的那条 —— 别的记录点它无事可做
     const restoreButtons = findAllByClass(tree, 'soul-history-action')
       .filter((n) => textOf(n) === zh['history.restorePreset'])
@@ -2535,6 +2581,10 @@ await check('C20 点叠层侧边卡只翻页、不翻面（整面点击必须限
     }
     await mainOf(0).props.onClick()
     tree = await renderDetail(world)
+    const active = findAllByClass(tree, 'soul-history-item-active')
+    assert.equal(active.length, 1, '展开的节点应高亮为选中态')
+    assert.equal(findAllByClass(active[0], 'soul-history-detail').length, 0,
+      '展开明细应在横轴下方独占整行，不塞回窄节点卡里')
     const rows = findAllByClass(tree, 'soul-history-diff-row')
     assert.equal(rows.length, 5, `第一条应展开出 5 个字段，实际 ${rows.length}`)
     const rowOf = (label) => {
@@ -2548,6 +2598,7 @@ await check('C20 点叠层侧边卡只翻页、不翻面（整面点击必须限
       const cells = findAllByClass(row, 'soul-history-diff-cell')
       assert.equal(cells.length, side === 'from' ? 2 : 2, `展开行应有两块（原值/新值），实际 ${cells.length}`)
       const index = side === 'from' ? 0 : 1
+      assert.equal(cells[index].props['data-side'], side, '原值/新值块应带 data-side 标记以区分样式')
       assert.equal(textOf(findAllByClass(cells[index], 'soul-history-diff-tag')[0]),
         zh[side === 'from' ? 'history.field.from' : 'history.field.to'],
         `值块前必须有「${side === 'from' ? '原值' : '新值'}」标签 —— 光靠位置分不清哪边是原值`)
@@ -2574,16 +2625,56 @@ await check('C20 点叠层侧边卡只翻页、不翻面（整面点击必须限
     assert.equal(textOf(cellOf(speedRow, 'to')), 'turbo',
       '枚举外的取值必须原样显示 —— 直接查词典会渲染成裸键名 `trail.speed.turbo`')
 
-    // ⑧ 展开第二条：预设事件单独成行，并**取代**第一条的展开（同时只展开一行）
+    // ⑧ 展开第二条：预设事件是结构化行，并**取代**第一条的展开（同时只展开一行）
     await mainOf(1).props.onClick()
     tree = await renderDetail(world)
-    const personaLines = findAllByClass(tree, 'soul-history-diff-persona').map(textOf)
-    assert.ok(personaLines.includes(zh['history.personasRemoved'].replace('{names}', '极简主义者')),
-      `应有一行「删除预设 极简主义者」，实际 ${JSON.stringify(personaLines)}`)
-    assert.equal(findAllByClass(tree, 'soul-history-diff-row').length, 0,
+    const eventRows = () => findAllByClass(tree, 'soul-history-diff-row')
+    const eventRowOf = (label) => {
+      const hit = eventRows().filter((r) => textOf(findAllByClass(r, 'soul-history-diff-field')[0]) === label)
+      assert.equal(hit.length, 1,
+        `应恰好一行「${label}」，实际 ${JSON.stringify(eventRows().map((r) => textOf(findAllByClass(r, 'soul-history-diff-field')[0])))}`)
+      return hit[0]
+    }
+    const eventCellOf = (row, side) => {
+      const hit = findAllByClass(row, 'soul-history-diff-cell').filter((c) =>
+        textOf(findAllByClass(c, 'soul-history-diff-tag')[0]) === zh[side === 'from' ? 'history.field.from' : 'history.field.to'])
+      assert.equal(hit.length, 1, `应有一块「${side === 'from' ? '原值' : '新值'}」`)
+      return textOf(findAllByClass(hit[0], 'soul-history-diff-value')[0])
+    }
+    const removedRow = eventRowOf(zh['history.personasRemoved'].replace('{names}', '极简主义者'))
+    assert.equal(eventCellOf(removedRow, 'from'), zh['style.efficient'], '删除预设应展示被删预设的原内容摘要')
+    assert.equal(eventCellOf(removedRow, 'to'), zh['history.valueEmpty'], '删除预设的新值侧应为（空）')
+    assert.equal(eventRows().length, 1,
       '展开第二条时第一条必须收起 —— 同时摊开多行会让区块长度不可控')
-    // ⑨ 再点一次收起
-    await mainOf(1).props.onClick()
+
+    // ⑨ 展开第三条：工作区三段 + 预设新增/覆盖都铺成结构化明细，撤销前能核对具体变化
+    await mainOf(2).props.onClick()
+    tree = await renderDetail(world)
+    const sep = zh['common.listSep']
+    const boundRow = eventRowOf(zh['history.workspacesBound'].replace('{names}', 'ws-new'))
+    assert.equal(eventCellOf(boundRow, 'to'),
+      `${zh['field.style']}：${zh['style.casual']}${sep}${zh['history.field.personaRef']}：幽默风趣`,
+      '绑定工作区应列出新覆盖内容与所绑定的预设')
+    assert.equal(findAllByClass(boundRow, 'soul-history-diff-cell').length, 1, '新增事件不得编造原值块')
+    const reboundRow = eventRowOf(zh['history.workspacesRebound'].replace('{names}', 'ws-re'))
+    assert.equal(eventCellOf(reboundRow, 'from'),
+      `${zh['history.field.personaRef']}：极简主义者${sep}${zh['field.style']}：${zh['style.efficient']}`)
+    assert.equal(eventCellOf(reboundRow, 'to'),
+      `${zh['history.field.personaRef']}：资深架构师${sep}${zh['field.style']}：${zh['style.professional']}`,
+      '改绑工作区必须能核对「从哪个预设/覆盖改成了什么」')
+    const unboundRow = eventRowOf(zh['history.workspacesUnbound'].replace('{names}', 'ws-gone'))
+    assert.equal(eventCellOf(unboundRow, 'from'), `${zh['field.style']}：${zh['style.roast']}`)
+    assert.equal(eventCellOf(unboundRow, 'to'), zh['history.valueEmpty'])
+    const addedRow = eventRowOf(zh['history.personasAdded'].replace('{names}', '新建预设'))
+    assert.equal(findAllByClass(addedRow, 'soul-history-diff-cell').length, 0,
+      '历史只记新增预设的名字，不得编造新内容')
+    const updatedRow = eventRowOf(zh['history.personasUpdated'].replace('{names}', '幽默预设'))
+    assert.equal(eventCellOf(updatedRow, 'from'), zh['style.efficient'])
+    assert.equal(findAllByClass(updatedRow, 'soul-history-diff-cell').length, 1,
+      '覆盖预设只存旧内容，不得编造新值块')
+    assert.equal(eventRows().length, 5, '第三条应展开 5 行结构化事件明细')
+    // ⑩ 再点一次收起
+    await mainOf(2).props.onClick()
     tree = await renderDetail(world)
     assert.equal(findAllByClass(tree, 'soul-history-detail').length, 0, '点第二次应收起')
   })
@@ -2910,8 +3001,8 @@ await check('C20 点叠层侧边卡只翻页、不翻面（整面点击必须限
     //    而容器断言仍然通过（判断力对照实测：把维度列表换成空数组时漏网）。
     assert.equal(
       findAllByClass(tree, 'soul-persona-dim').length,
-      6,
-      `详情栏应列出六个维度（与设置页卡背同款），实际 ${findAllByClass(tree, 'soul-persona-dim').length}`
+      8,
+      `详情栏应列出八个维度（与设置页卡背同款），实际 ${findAllByClass(tree, 'soul-persona-dim').length}`
     )
     assert.ok(findAllByClass(tree, 'soul-persona-fulltext').length >= 1, '详情栏应有自定义指令全文块')
     // ⚠️ 叠层映射：选中卡必须落在**中心**（data-current）而非左侧。
@@ -3129,7 +3220,7 @@ await check('C20 点叠层侧边卡只翻页、不翻面（整面点击必须限
       max: 200,
       boundCount: 1,
       workspaces: [
-        { workspaceId: 'ws_a', title: 'dsh-plugin', path: 'D:\\p\\dsh-plugin', sessionCount: 2, bound: true, invalidPersona: false },
+        { workspaceId: 'ws_a', title: 'dsh-plugin', path: 'D:\\p\\dsh-plugin', sessionCount: 2, bound: true, persona: '极简主义者', invalidPersona: false },
         { workspaceId: 'ws_b', title: 'dsh-soul', path: 'D:\\p\\dsh-soul', sessionCount: 1, bound: false, invalidPersona: false },
         { workspaceId: 'ws_c', title: 'aaa-newest', path: 'D:\\p\\aaa', sessionCount: 0, bound: false, invalidPersona: false }
       ]
@@ -3209,6 +3300,16 @@ await check('C20 点叠层侧边卡只翻页、不翻面（整面点击必须限
       `未绑定的应排前面并按标题排序，实际 ${JSON.stringify(titles)}`)
     assert.equal(cards[0].props['data-bound'], 'false')
     assert.equal(cards[2].props['data-bound'], 'true')
+    // 卡片默认无背景；只有「已绑定且预设有效」的卡片铺所绑预设的插画作为背景
+    assert.equal(cards[0].props['data-art'], 'false', '未绑定卡片不应有插画背景')
+    assert.equal(findAllByClass(cards[0], 'soul-ws-card-art').length, 0, '未绑定卡片不得渲染插画层')
+    assert.equal(cards[2].props['data-art'], 'true', '已绑定且预设有效的卡片应铺插画背景')
+    assert.equal(findAllByClass(cards[2], 'soul-ws-card-art').length, 1, '应有插画背景层')
+    const artImg = findAllByClass(cards[2], 'soul-ws-card-art-img')[0]
+    assert.ok(artImg && /^blob:/.test(artImg.props.src),
+      '插画应经 fetch→blob 加载为 <img>（直接 <img src> 在桌面版必然 401）')
+    assert.ok(fetchCalls.some((c) => c.path === '/api/soul/persona-art/%E6%9E%81%E7%AE%80%E4%B8%BB%E4%B9%89%E8%80%85'),
+      '应按所绑预设名请求插画路由')
 
     // ②b 「加载中」「加载失败」「确实没有工作区」是三件不同的事。
     //     这一组曾经在 0.8.0 的 C14 上被真实抓到过（懒加载分组把失败显示成"加载中"），
@@ -3242,6 +3343,18 @@ await check('C20 点叠层侧边卡只翻页、不翻面（整面点击必须限
         false,
         '服务不可用时不得显示成"还没有工作区"—— 那会让用户以为自己的数据没了'
       )
+      // 预设引用失效时不得铺插画：用户应看到失效提示，而不是一张无关底图
+      world.routes['/api/soul/workspaces'] = () => ({
+        ok: true, indexProblem: null, max: 200, boundCount: 1,
+        workspaces: [{
+          workspaceId: 'ws_a', title: 'dsh-plugin', path: 'D:\\p\\dsh-plugin',
+          bound: true, persona: '已删预设', invalidPersona: true
+        }]
+      })
+      const invalidTree = await remount()
+      const invalidCard = findAllByClass(invalidTree, 'soul-ws-card')[0]
+      assert.equal(invalidCard.props['data-art'], 'false', '预设引用失效时不应铺插画背景')
+      assert.equal(findAllByClass(invalidCard, 'soul-ws-card-art').length, 0, '失效预设不得渲染插画层')
       world.routes['/api/soul/workspaces'] = saved
     }
 
@@ -3326,6 +3439,12 @@ await check('C20 点叠层侧边卡只翻页、不翻面（整面点击必须限
     const retentionCtl = soulSelect(detail, 'soul-historyMaxEntries')
     assert.ok(retentionCtl, '详情页应恰好一个保留条数下拉')
     assert.equal(retentionCtl.value, '200', '初始值应来自配置（默认 200）')
+    // 容量与清空同处标题行右侧的工具组，不另占一整行
+    const head = findAllByClass(detail, 'soul-detail-history-head')[0]
+    const tools = findAllByClass(head, 'soul-detail-history-tools')
+    assert.equal(tools.length, 1, '标题行内应有一个右侧工具组')
+    assert.equal(findAllByClass(tools[0], 'soul-history-retention').length, 1, '保留条数应在工具组内')
+    assert.equal(findAllByClass(tools[0], 'soul-history-clear').length, 1, '清空记录应在工具组内')
     // 档位完整（50 / 100 / 200 / 500），否则用户没法把窗口调大
     const options = retentionCtl.options.map((option) => option.value)
     assert.deepEqual(options, ['50', '100', '200', '500'], `档位应为四档，实际 ${JSON.stringify(options)}`)
@@ -5845,7 +5964,7 @@ assert.match(body, /setInterval\(refresh, 2000\)/, '必须有兜底轮询')
   // 删掉之后，「点这一区的按钮就只动这一区」成了新的不变量；它在界面上几乎看不出来
   // —— 只有请求体不会骗人。
   const ABOUT_KEYS = ['bio', 'nickname', 'occupation']
-  const TRAIT_KEYS = ['customInstructions', 'emoji', 'headingLists', 'replyLength', 'style', 'tables']
+  const TRAIT_KEYS = ['customInstructions', 'emoji', 'enthusiasm', 'headingLists', 'replyLength', 'style', 'tables', 'warmth']
   const configPosts = () => fetchCalls.filter((c) => c.path === '/api/soul/config' && c.method === 'POST')
   const byText = (tree, label) => findAll(tree, (n) => n.type === 'ui-button' && textOf(n) === label)
 
@@ -6151,11 +6270,11 @@ assert.match(body, /setInterval\(refresh, 2000\)/, '必须有兜底轮询')
     // 藏起来反而让人非点不可。
     const source = readFileSync(new URL('../client/index.mjs', import.meta.url), 'utf8')
     const rows = source.match(/className: 'soul-field soul-field-row[^']*'/g) || []
-    assert.ok(rows.length >= 7, '设置行应至少 7 处（5 特质 + 语言 + 子代理），实际 ' + rows.length)
-    // 每一条说明都渲染成可见 span（7 处使用 + 1 处 CSS 定义）
-    // 11 = 7 个选择行（5 特质 + 语言 + 子代理）+ 自定义指令 + 「关于你」三字段
+    assert.ok(rows.length >= 9, '设置行应至少 9 处（7 特质 + 语言 + 子代理），实际 ' + rows.length)
+    // 每一条说明都渲染成可见 span
+    // 13 = 9 个选择行（7 特质 + 语言 + 子代理）+ 自定义指令 + 「关于你」三字段
     const descUses = (source.match(/className: 'soul-field-row-desc'/g) || []).length
-    assert.equal(descUses, 11, '可见说明应覆盖 7 个选择行 + 2 个堆叠块（含关于你三字段），实际 ' + descUses)
+    assert.equal(descUses, 13, '可见说明应覆盖 9 个选择行 + 2 个堆叠块（含关于你三字段），实际 ' + descUses)
     // 反向：这些行里不得再有 ⓘ（SoulHint）。逐行开窗判断，避免跨块误判。
     // 逐块判断，不能简单开窗 —— 实测 20 行窗口会越界到**后面那行** textarea 的 ⓘ
     //（自定义指令行保留 tooltip 是对的），报出两处误报。用括号配平取真实块边界。
@@ -6396,7 +6515,7 @@ assert.match(body, /setInterval\(refresh, 2000\)/, '必须有兜底轮询')
     const zh = dicts.zh
     const ja = dicts.ja
     const keys = Object.keys(zh)
-    assert.equal(keys.length, 438, '中文词典的键数变了：新键要同步到每门语言并更新这里的基线')
+    assert.equal(keys.length, 464, '中文词典的键数变了：新键要同步到每门语言并更新这里的基线')
 
     // 键集与键序：顺序一致不是洁癖 —— 顺序对齐时 review diff 才能一眼看出「少了一条」。
     for (const name of EXPECTED_DICT_LOCALES.filter((locale) => locale !== 'zh')) {
@@ -7126,6 +7245,106 @@ assert.match(body, /setInterval\(refresh, 2000\)/, '必须有兜底轮询')
       /!document\.querySelector\(`\[\$\{SOUL_NAV_MARKER\}\]`\) &&\s*document\.querySelector\('\[role="dialog"\] nav button'\)/,
       '面板首帧应绕过防抖立即重画'
     )
+  })
+
+  await check('C145 预设包迁移：入口收在高级选项里、按钮用宿主 ui.Button，导入导出与提示交互正确', async () => {
+    const zh = (await boot()).dicts.zh
+    const world = await boot()
+    const boxOf = (t) => findAll(t, (n) => n.props && n.props['data-soul-transfer'] === 'true')[0]
+    let tree = await renderSettings(world)
+    assert.equal(boxOf(tree), undefined, '首屏（高级选项收起）不得出现导入导出区块')
+
+    // 打开「人设预设」也不应出现；它只属于「高级选项」。
+    tree = await openAccordion(world, 'soul-personas')
+    assert.equal(boxOf(tree), undefined, '「人设预设」分组内不得再挂导入导出')
+
+    // 打开「高级选项」一次即可看到控件（不再套第二层子折叠）。
+    tree = await openAccordion(world, 'soul-advanced')
+    const advancedBody = findAll(tree, (n) => n.props && n.props.id === 'soul-advanced-body')[0]
+    assert.ok(advancedBody && boxOf(advancedBody), '导入导出应位于「高级选项」折叠体内')
+    let box = boxOf(tree)
+    assert.ok(box, '展开高级选项后应能读到导入导出区块')
+    assert.equal(findAll(box, (n) => n.type === 'input' && n.props && n.props.type === 'file').length, 1, '文件选择框在高级选项展开时就绪')
+
+    const buttonIn = (root, label) => findAll(root, (n) => n.type === 'ui-button' && textOf(n) === label)[0]
+    const exportBtn = buttonIn(box, zh['transfer.export'])
+    const importBtn = buttonIn(box, zh['transfer.import'])
+    assert.ok(exportBtn && importBtn, '两个按钮都用宿主 ui.Button（而非自绘 button）')
+    for (const btn of [exportBtn, importBtn]) {
+      assert.equal(btn.props.variant, 'outline')
+      assert.equal(btn.props.size, undefined, '按钮不传 size，用宿主默认 md（36px），与同区按钮同高')
+      assert.equal(btn.props.className, undefined, '普通动作按钮不带自定义皮肤类')
+    }
+
+    // 重置默认与其确认弹窗的确认钮：危险级别按钮（宿主 Button variant="outline" + 危险描边类）。
+    const resetBtn = buttonIn(advancedBody, zh['button.reset'])
+    assert.ok(resetBtn, '高级选项里应有「重置默认」按钮')
+    assert.equal(resetBtn.props.variant, 'outline')
+    assert.equal(resetBtn.props.size, undefined, '「重置默认」与普通按钮同为默认 md 尺寸')
+    assert.ok(String(resetBtn.props.className || '').includes('soul-button-danger'), '「重置默认」应带危险按钮样式类')
+    resetBtn.props.onClick()
+    let afterResetClick = await renderSettingsSettled(world)
+    const resetConfirmBtn = buttonIn(afterResetClick, zh['reset.confirmButton'])
+    assert.ok(resetConfirmBtn, '点击「重置默认」应弹出确认弹层')
+    assert.ok(String(resetConfirmBtn.props.className || '').includes('soul-button-danger'), '确认弹层里的「确认重置」也应是危险级别按钮')
+    assert.notEqual(resetConfirmBtn.props.variant, 'primary', '破坏性确认不得再用主色实心按钮')
+    const clientSource = readFileSync(new URL('../client/index.mjs', import.meta.url), 'utf8')
+    assert.match(clientSource, /\.soul-button-danger:not\(:disabled\)\{[^}]*--dsh-button-outline-color:var\(--dsw-alias-state-error-primary\)[^}]*color:var\(--dsw-alias-state-error-primary\)/, '危险描边色应改 --dsh-button-outline-color（宿主 outline 用 box-shadow 画描边）')
+    assert.match(clientSource, /\.soul-button-danger:hover:not\(:disabled\)\{background:var\(--dsw-alias-interactive-bg-hover-danger\)\}/, '危险按钮 hover 应用宿主浅红底 token')
+    assert.match(clientSource, /if \(tag\.textContent !== css\) tag\.textContent = css/, '已存在的插件 <style> 标签必须同步新 CSS，不能在热重载时沿用旧样式')
+
+    // —— 导出：GET 纯包，提示导出条数（不是读 HTTP 信封）——
+    world.routes['/api/soul/export'] = () => ({
+      version: 1,
+      exportedAt: '2026-12-28T00:00:00.000Z',
+      personas: { 迁移A: { style: 'efficient' }, 迁移B: { style: 'casual' } }
+    })
+    fetchCalls.length = 0
+    buttonIn(box, zh['transfer.export']).props.onClick()
+    tree = await renderSettingsSettled(world)
+    box = boxOf(tree)
+    assert.ok(fetchCalls.some((c) => c.path === '/api/soul/export' && c.method === 'GET'), '导出应发 GET /api/soul/export')
+    const green = findAll(box, (n) => n.props && n.props.className === 'soul-saved-notice')
+    assert.equal(green.length, 1, '导出成功应就地显示绿字提示')
+    assert.equal(green[0].type, 'p', '提示用与设置页一致的 <p class="soul-saved-notice">')
+    assert.equal(textOf(green[0]), zh['transfer.exported'].replace('{count}', '2'))
+
+    // —— 导入：POST 裸预设包，回报 added/skipped（含 unchanged），并回填预设库 ——
+    const pack = { version: 1, personas: { 迁移A: { style: 'efficient' } } }
+    world.routes['/api/soul/import'] = () => ({
+      ok: true,
+      added: ['迁移A'],
+      conflicts: ['同名预设'],
+      unchanged: ['已有预设'],
+      personas: { 极简主义者: { style: 'efficient' }, 迁移A: { style: 'efficient' } },
+      activeName: null
+    })
+    const fileInput = findAll(box, (n) => n.type === 'input' && n.props && n.props.type === 'file')
+    assert.equal(fileInput.length, 1, '导入应有专属 file input')
+    const evTarget = { files: [{ text: async () => JSON.stringify(pack) }], value: 'chosen.json' }
+    fileInput[0].props.onChange({ target: evTarget })
+    assert.equal(evTarget.value, '', '选择后立即清空 input 值，便于重选同一文件')
+    tree = await renderSettingsSettled(world)
+    box = boxOf(tree)
+    const importCall = fetchCalls.find((c) => c.path === '/api/soul/import')
+    assert.ok(importCall && importCall.method === 'POST', '导入应 POST 到 /api/soul/import')
+    assert.deepEqual(importCall.body, pack, 'POST 体就是预设包本身，不额外套壳')
+    const importedText = findAll(box, (n) => n.props && n.props.className === 'soul-saved-notice')[0]
+    assert.equal(textOf(importedText), zh['transfer.imported'].replace('{added}', '1').replace('{skipped}', '2'))
+    const storeState = world.section.options.inject().hooks.soulController.getSnapshot()
+    assert.equal(storeState.personas['迁移A'] && storeState.personas['迁移A'].style, 'efficient', '导入后预设库应回填进 store')
+
+    // —— 失败：服务端拒绝（或坏 JSON）时红字就地显示，且不留下成功绿字 ——
+    world.routes['/api/soul/import'] = () => false
+    findAll(box, (n) => n.type === 'input' && n.props && n.props.type === 'file')[0]
+      .props.onChange({ target: { files: [{ text: async () => JSON.stringify(pack) }], value: 'x' } })
+    tree = await renderSettingsSettled(world)
+    box = boxOf(tree)
+    const red = findAll(box, (n) => n.props && n.props.className === 'soul-error-notice')
+    assert.equal(red.length, 1, '导入失败应就地显示红字')
+    assert.equal(red[0].props.role, 'alert')
+    assert.ok(textOf(red[0]).startsWith(zh['transfer.failed'].split('{reason}')[0]), `红字文案：${textOf(red[0])}`)
+    assert.equal(findAll(box, (n) => n.props && n.props.className === 'soul-saved-notice').length, 0, '失败必须压过旧的成功绿字')
   })
 
 if (!assertCount('verify-client', passed, EXPECTED_ASSERTIONS)) process.exit(1)

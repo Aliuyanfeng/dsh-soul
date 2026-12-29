@@ -65,7 +65,7 @@ window.__ModuleLoader__.load({
     // -------------------------------------------------------------------------
 
     const NS = 'soul'
-    const VERSION = '0.18.0'
+    const VERSION = '0.19.0'
 
     // -------------------------------------------------------------------------
     // UI-локаль и ru-представление встроенных пресетов (t26)
@@ -177,6 +177,8 @@ window.__ModuleLoader__.load({
       headingLists: 'default',
       emoji: 'default',
       tables: 'default',
+      warmth: 'default',
+      enthusiasm: 'default',
       replyLength: 'normal',
       language: 'zh',
       customInstructions: '',
@@ -595,6 +597,8 @@ window.__ModuleLoader__.load({
         s.headingLists = config.headingLists || 'default'
         s.emoji = config.emoji || 'default'
         s.tables = config.tables || 'default'
+        s.warmth = config.warmth || 'default'
+        s.enthusiasm = config.enthusiasm || 'default'
         s.replyLength = config.replyLength || 'normal'
         s.language = config.language || 'zh'
         s.customInstructions = config.customInstructions
@@ -787,6 +791,23 @@ window.__ModuleLoader__.load({
 
       async deletePersona(name) {
         const payload = await this.postJSON('/api/soul/personas/delete', { name })
+        if (!this.disposed) this.store.update((s) => { this.applyPersonaPayload(s, payload) })
+        return payload
+      }
+
+      // 预设包导出：服务端返回纯包（不带 ok 信封），所以不走 postJSON，但必须校验包形状。
+      async exportPersonaPack() {
+        const response = await this.fetcher(new URL('/api/soul/export', hostBase()), { method: 'GET' })
+        const payload = await response.json().catch(() => ({}))
+        if (!response.ok || !payload || typeof payload !== 'object' || !payload.personas || typeof payload.personas !== 'object') {
+          throw new Error((payload && payload.error) || `HTTP ${response.status}`)
+        }
+        return payload
+      }
+
+      // 预设包导入：只合并新增、不覆盖同名；返回 personas 库字段并就地回填 store。
+      async importPersonaPack(pack) {
+        const payload = await this.postJSON('/api/soul/import', pack)
         if (!this.disposed) this.store.update((s) => { this.applyPersonaPayload(s, payload) })
         return payload
       }
@@ -1216,6 +1237,11 @@ window.__ModuleLoader__.load({
       '.soul-toggle input[type="checkbox"]:disabled{opacity:.4;cursor:default}',
       '@media (prefers-reduced-motion:reduce){.soul-toggle input[type="checkbox"],.soul-toggle input[type="checkbox"]::after{transition:none}}',
       '.soul-section-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px;padding-top:12px;border-top:.5px solid var(--dsw-alias-border-l2)}',
+      // 危险描边按钮：照抄宿主设置-模型页的删除确认按钮（Button variant="outline" + .deleteConfirm）。
+      // 宿主 outline 按钮的描边走 box-shadow 并读 --dsh-button-outline-color 变量，因此改这个变量
+      // 而不是直接写 border-color（写 border 会被 inset box-shadow 盖住）。
+      '.soul-button-danger:not(:disabled){--dsh-button-outline-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}',
+      '.soul-button-danger:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-danger)}',
       // 分区内的一句口径说明（如「这一组改动即时生效」）：次要色、12/18，与弹层说明同源
       '.soul-field-note{margin-bottom:12px;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}',
       // 非法中间态的就地提醒（如十六进制色值没写完）：用文字色而非 .soul-error 那个
@@ -1950,12 +1976,18 @@ window.__ModuleLoader__.load({
       // 因为它也是「一句话 + 一个行动」的形态。
       '.soul-history-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px}',
       '.soul-history-count{margin-top:0}',
-      // —— 插件详情页外壳（0.8.1 双入口）：对齐宿主 detailSection 排版 ——
-      // 宿主 .detailSection = flex column / gap 12px；.sectionHead = baseline 对齐；
-      // .sectionTitle = 14px/500/20px；.sectionCount = 12px 次要色（fO69Vq_ 前缀）。
-      '.soul-detail-history{display:flex;flex-direction:column;gap:12px}',
-      '.soul-detail-history-head{display:flex;align-items:baseline;gap:10px}',
-      '.soul-detail-history-title{margin:0;font-size:14px;font-weight:500;line-height:20px;color:var(--dsw-alias-label-primary)}',
+      // —— 插件详情页外壳（0.8.1 双入口）——
+      // 宿主 .detailSection = flex column / gap 12px，.sectionCount = 12px 次要色；
+      // 标题比宿主默认 14/500 再抬一档并加底部分隔线，让「人设总览 / 工作区人设 /
+      // 变更记录」三大块在长正文之上一眼可辨，而不是和正文混成一片纯文字。
+      // 详情页槽位之间只有宿主自身的紧凑间隔，给「工作区人设 / 变更记录 / 会话覆盖清理」
+      // 三块统一补 16px 上边距（首块「人设总览」不含此类名，不受影响），与标题分隔线配合。
+      '.soul-detail-history{margin-top:16px;display:flex;flex-direction:column;gap:12px}',
+      '.soul-detail-history-head{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding-bottom:8px;border-bottom:.5px solid var(--dsw-alias-border-l2)}',
+      // 容量与清空收在标题行右侧成一组；窄屏自动换行，不挤压标题与计数
+      '.soul-detail-history-tools{margin-left:auto;display:flex;align-items:center;flex-wrap:wrap;gap:12px}',
+      '.soul-detail-history-tools .soul-history-head{margin-top:0}',
+      '.soul-detail-history-title{margin:0;font-size:16px;font-weight:600;line-height:24px;color:var(--dsw-alias-label-primary)}',
       '.soul-detail-history-count{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}',
       // —— 会话「人设」tab（0.9.0-d）——
       // 它是 conversation.view 的一种，宿主把它画在对话区里，所以要自带内边距与
@@ -2103,14 +2135,21 @@ window.__ModuleLoader__.load({
       // 覆盖里的字段名：等宽，便于与配置键对上
       '.soul-session-fields{display:flex;flex-wrap:wrap;gap:6px}',
       '.soul-session-field{padding:1px 6px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:18px}',
-      // —— 工作区人设平铺卡片（0.9.0-e）——
-      // 竖排卡片而非下拉：工作区通常 3–10 个，每张要同时表达「名字 + 路径 + 绑定态」。
-      '.soul-ws-list{display:flex;flex-direction:column;gap:8px}',
-      '.soul-ws-card{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 12px;border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1)}',
+      // —— 工作区人设卡片网格（0.9.0-e）——
+      // 自适应网格而非竖排列表：工作区通常 3–10 个，宽屏下一行多张，节省纵向空间。
+      // 卡片默认无底色；已绑定且预设有效时，用该预设的插画铺满卡片作背景
+      // （与设置页人设卡 / 会话卡牌同源，走 PersonaArt 的 fetch→blob 通道）。
+      '.soul-ws-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}',
+      '.soul-ws-card{position:relative;display:flex;flex-direction:column;justify-content:space-between;gap:8px;min-height:104px;padding:10px 12px;border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-sm);background:transparent;overflow:hidden}',
+      '.soul-ws-card-art{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none}',
+      '.soul-ws-card-art-img{width:100%;height:100%;object-fit:cover;display:block}',
+      // 浅色磨砂遮罩：插画可辨，同时沿用宿主 label-primary / 按钮配色仍清晰可读
+      '.soul-ws-card-art::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,color-mix(in srgb,var(--dsw-alias-bg-layer-1) 62%,transparent),color-mix(in srgb,var(--dsw-alias-bg-layer-1) 82%,transparent))}',
+      '.soul-ws-card[data-art="true"] .soul-ws-main,.soul-ws-card[data-art="true"] .soul-ws-actions,.soul-ws-card[data-art="true"] .soul-ws-picker{position:relative;z-index:1}',
       // 已绑定：左侧一道主色竖条（与「命中当前目录」同一套视觉语义）
       '.soul-ws-card-bound{box-shadow:inset 2px 0 0 var(--dsw-alias-brand-primary)}',
       '.soul-ws-main{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}',
-      '.soul-ws-title{font-size:13px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.soul-ws-title{font-size:15px;line-height:22px;font-weight:600;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '.soul-ws-path{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:18px}',
       '.soul-ws-invalid{display:flex;flex-wrap:wrap;gap:6px;color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:18px}',
       '.soul-ws-actions{display:flex;align-items:center;gap:8px;flex:none}',
@@ -2170,8 +2209,8 @@ window.__ModuleLoader__.load({
       // —— 插件详情页「人设总览」入口区块 ——
       // 照同页其它区块的规格：section 纵向 12px 间距、标题 14/500/20、说明 12 次要色。
       '.soul-detail-overview{display:flex;flex-direction:column;gap:12px}',
-      '.soul-detail-overview-head{display:flex;align-items:baseline;gap:8px}',
-      '.soul-detail-overview-title{margin:0;font-size:14px;font-weight:500;line-height:20px;color:var(--dsw-alias-label-primary)}',
+      '.soul-detail-overview-head{display:flex;align-items:baseline;gap:8px;padding-bottom:8px;border-bottom:.5px solid var(--dsw-alias-border-l2)}',
+      '.soul-detail-overview-title{margin:0;font-size:16px;font-weight:600;line-height:24px;color:var(--dsw-alias-label-primary)}',
       '.soul-detail-overview-desc{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}',
       // 按钮在 flex column 里会被 stretch 拉满，显式靠左（与详情页其它按钮一致）
       '.soul-detail-overview-action{align-self:flex-start}',
@@ -2187,39 +2226,46 @@ window.__ModuleLoader__.load({
       // armed：实心危险色 + 文案变成「确认清空？」（样式抄 .soul-persona-danger-armed）
       '.soul-history-clear-armed{background:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-label-primary-foreground)}',
       '.soul-history-warning{margin-top:6px}',
-      '.soul-history-list{display:flex;flex-direction:column;gap:6px;margin:10px 0 0 0;padding:0;list-style:none}',
-      '.soul-history-item{border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-module-platform);overflow:hidden}',
-      // 头部是「主体按钮 + 操作按钮」两段：主体撑满左侧，操作固定在右，
-      // 因此主体按钮必须 min-width:0 才能让里面的 ellipsis 生效。
-      '.soul-history-item-head{display:flex;align-items:center;gap:8px;padding-right:8px}',
-      '.soul-history-item-main{display:flex;align-items:center;gap:8px;flex:1;min-width:0;padding:8px 10px;border:0;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:18px;text-align:left;cursor:pointer}',
-      '.soul-history-item-main:hover{background:var(--dsw-alias-interactive-bg-hover)}',
-      '.soul-history-item-main:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}',
-      // 时间与来源不参与收缩（它们短且固定），字段名列表吃掉剩余宽度并省略。
+      // 横向时间线：一页 20 个节点沿水平轴排开（最新在左），点节点在轴下方全宽展开明细。
+      // 竖向卡片会把「时间 → 来源 → 事件」压成一行纯文字，读不出时间顺序；横向轴 + 圆点
+      // 让相邻改动的前后关系一眼可见，展开详情仍有整行宽度，不必横滚着读长文本。
+      '.soul-history-list{display:flex;flex-direction:row;align-items:stretch;gap:0;margin:12px 0 0 0;padding:2px 2px 10px;list-style:none;overflow-x:auto;scrollbar-width:thin}',
+      '.soul-history-item{position:relative;flex:0 0 216px;min-width:216px;display:flex;flex-direction:column;gap:8px;padding:0 8px 8px}',
+      // 轴线从圆点中心连到下一个圆点中心（item 宽 216 = 轴宽 + 左右 padding 16）
+      '.soul-history-axis{position:relative;height:16px;display:flex;align-items:center;justify-content:center}',
+      '.soul-history-axis::before{content:"";position:absolute;left:50%;width:calc(100% + 16px);top:50%;height:1px;background:var(--dsw-alias-border-l3)}',
+      '.soul-history-item:last-child .soul-history-axis::before{display:none}',
+      '.soul-history-dot{position:relative;z-index:1;width:9px;height:9px;border-radius:50%;border:2px solid var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-module-platform)}',
+      '.soul-history-item-active .soul-history-dot{background:var(--dsw-alias-brand-primary);box-shadow:0 0 0 3px var(--dsw-alias-interactive-bg-hover)}',
+      // 节点卡：时间为标题、来源徽标紧随、事件摘要最多两行，操作按钮在卡下方
+      '.soul-history-item-main{display:flex;flex-direction:column;align-items:flex-start;gap:6px;flex:1;min-width:0;padding:10px;border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:18px;text-align:left;cursor:pointer}',
+      '.soul-history-item-main:hover{background-image:linear-gradient(var(--dsw-alias-interactive-bg-hover),var(--dsw-alias-interactive-bg-hover))}',
+      '.soul-history-item-main:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}',
+      '.soul-history-item-active .soul-history-item-main{border-color:var(--dsw-alias-brand-primary)}',
       '.soul-history-time{flex:none;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px;white-space:nowrap}',
       '.soul-history-source{flex:none;padding:0 6px;border:.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-xs);color:var(--dsw-alias-label-secondary);font-size:11px;line-height:16px;white-space:nowrap}',
-      '.soul-history-fields{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary)}',
+      '.soul-history-fields{width:100%;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--dsw-alias-label-secondary);word-break:break-word}',
       '.soul-history-item-actions{display:flex;align-items:center;gap:6px;flex:none}',
       // 24px → 28px，padding 也归到 sm 档的 0 10px（原先是自创的 0 8px）
       '.soul-history-action{box-sizing:border-box;flex:none;display:inline-flex;align-items:center;height:28px;padding:0 10px;border:.5px solid var(--dsw-alias-brand-primary);border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-brand-primary);font:inherit;font-size:12px;line-height:18px;cursor:pointer;white-space:nowrap}',
       '.soul-history-action:hover{background:var(--dsw-alias-interactive-bg-hover)}',
       '.soul-history-action:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}',
       '.soul-history-action-armed{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}',
-      '.soul-history-detail{padding:0 10px 10px 10px;border-top:.5px solid var(--dsw-alias-settings-card-stroke)}',
-      '.soul-history-diff{display:flex;flex-direction:column;gap:10px;padding-top:8px}',
-      // 「展开即全文」：每行竖排 —— 字段名、原值块、新值块依次铺开。
-      // 曾经是 88px/1fr/14px/1fr 的四列网格 + 单行省略，但自定义指令几百字时
-      // 一行省略号等于没给；竖排让长文本换行铺开，短字段也不吃亏。
-      '.soul-history-diff-row{display:flex;flex-direction:column;gap:4px;font-size:12px;line-height:18px}',
-      '.soul-history-diff-field{color:var(--dsw-alias-label-tertiary);word-break:break-word}',
+      '.soul-history-detail{margin-top:4px;padding:12px 14px;border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-module-platform)}',
+      '.soul-history-diff{display:flex;flex-direction:column;gap:8px;padding-top:2px}',
+      // 「展开即全文」：每行是一张小卡 —— 字段名跨整行，「原值 / 新值」自动分两列铺开，
+      // 窄容器（或长文本）自动折回一列；两列都允许换行，不回到 88px 网格单行省略。
+      '.soul-history-diff-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;padding:10px 12px;border:.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-module-platform);font-size:12px;line-height:18px}',
+      '.soul-history-diff-field{grid-column:1/-1;color:var(--dsw-alias-label-primary);font-weight:500;word-break:break-word}',
       // pre-wrap：介绍 / 自定义指令里的换行是内容的一部分，压成一行会看不出改了什么。
-      '.soul-history-diff-cell{display:flex;flex-direction:column;gap:2px}',
-      '.soul-history-diff-tag{color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:16px}',
-      '.soul-history-diff-value{min-width:0;white-space:pre-wrap;word-break:break-word}',
-      // 原值块垫底色区分「这是被替换掉的」，新值保持正文色；省略号阶段二值同权重，全文阶段必须能一眼分清。
-      '.soul-history-diff-cell:first-of-type .soul-history-diff-value{color:var(--dsw-alias-label-tertiary)}',
-      '.soul-history-diff-value{color:var(--dsw-alias-label-primary)}',
-      '.soul-history-diff-persona{margin-top:8px;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}',
+      '.soul-history-diff-cell{display:flex;flex-direction:column;gap:4px;min-width:0;padding:8px 10px;border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-xs);background:var(--dsw-alias-bg-module-platform)}',
+      // 原值块叠浅灰底、新值块加品牌色左竖条，一眼分清「被替换掉的」与「现在的」；
+      // 用 data-side 而非 :first-of-type，只有一侧的事件行也能正确着色。
+      '.soul-history-diff-cell[data-side="from"]{background-image:linear-gradient(var(--dsw-alias-interactive-bg-hover),var(--dsw-alias-interactive-bg-hover))}',
+      '.soul-history-diff-cell[data-side="to"]{box-shadow:inset 2px 0 0 var(--dsw-alias-brand-primary)}',
+      '.soul-history-diff-tag{align-self:flex-start;padding:0 6px;border-radius:var(--dsw-radius-xs);color:var(--dsw-alias-label-tertiary);background-image:linear-gradient(var(--dsw-alias-interactive-bg-hover),var(--dsw-alias-interactive-bg-hover));font-size:11px;line-height:16px}',
+      '.soul-history-diff-cell[data-side="to"] .soul-history-diff-tag{color:var(--dsw-alias-brand-primary)}',
+      '.soul-history-diff-value{min-width:0;white-space:pre-wrap;word-break:break-word;color:var(--dsw-alias-label-primary)}',
       // 分页器（0.9.0-ai）：左按钮 / 页码 / 右按钮，纵向居中对齐
       '.soul-history-pager{align-self:flex-start;display:flex;align-items:center;gap:8px;margin-top:8px}',
       '.soul-history-pageinfo{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}',
@@ -2276,21 +2322,23 @@ window.__ModuleLoader__.load({
       '@media (prefers-reduced-motion:reduce){.soul-trail-layer{animation:none}.soul-persona-card{animation:none!important;transition:none}}'
     ].join('')
 
+    // 样式表按 content 对账，而不是「标签已存在就跳过」：插件热重载 / 模块重执行而页面没刷新时，
+    // 旧版本留下的 <style> 还挂在 head 里。若跳过写入，会出现「DOM 是新类名、样式表是旧规则」——
+    // 新加的按钮配色（如危险按钮）静默不生效，且看起来像是 className 没透传。
     const tagId = 'dsh-soul/styles.css'
-    let styleTagMissing = false
     if (typeof document !== 'undefined') {
       try {
-        styleTagMissing = document.querySelector(`style[data-plugin-css="${tagId}"]`) === null
+        let tag = document.querySelector(`style[data-plugin-css="${tagId}"]`)
+        if (!tag) {
+          tag = document.createElement('style')
+          tag.dataset.plugin = 'dsh-soul'
+          tag.dataset.pluginCss = tagId
+          document.head.appendChild(tag)
+        }
+        if (tag.textContent !== css) tag.textContent = css
       } catch {
-        styleTagMissing = true
+        // DOM 不可用（极端宿主沙箱）时不阻塞插件加载
       }
-    }
-    if (styleTagMissing) {
-      const tag = document.createElement('style')
-      tag.dataset.plugin = 'dsh-soul'
-      tag.dataset.pluginCss = tagId
-      tag.textContent = css
-      document.head.appendChild(tag)
     }
 
     // -------------------------------------------------------------------------
@@ -2343,6 +2391,10 @@ window.__ModuleLoader__.load({
       'hint.emoji': '控制回答中表情符号的使用程度。',
       'field.tables': '表格',
       'hint.tables': '控制回答中表格的使用程度。',
+      'field.warmth': '亲切程度',
+      'hint.warmth': '控制回答的友好与亲近程度。',
+      'field.enthusiasm': '热情程度',
+      'hint.enthusiasm': '控制回答的活力与情绪强度。',
       'field.replyLength': '回复长度',
       'field.activePersonaName': '最近使用的预设',
       'hint.replyLength': '控制回答篇幅；「适中」不额外约束，由 Agent 自行判断。',
@@ -2414,7 +2466,7 @@ window.__ModuleLoader__.load({
       'personas.hint': '预设只含 Agent 的人格；你的昵称与自我介绍不随预设切换。',
       // hover 里的全文：原来那段正文原样保留在这里，需要细节的人仍能读到，
       // 不需要的人不必被它占两行。
-      'personas.hintDetail': '预设有风格、特质（标题和列表 / 表情符号 / 表格）、回复长度、输出语言、自定义指令；不含「关于你」里的昵称、职业与自我介绍。内置预设随插件提供，不可删除。',
+      'personas.hintDetail': '预设有风格、特质（标题和列表 / 表情符号 / 表格 / 亲切程度 / 热情程度）、回复长度、输出语言、自定义指令；不含「关于你」里的昵称、职业与自我介绍。内置预设随插件提供，不可删除。',
       'style.professional': '专业严谨',
       'style.casual': '轻松自然',
       'style.humorous': '幽默风趣',
@@ -2429,6 +2481,12 @@ window.__ModuleLoader__.load({
       'trait.tables.default': '默认',
       'trait.tables.more': '增强（优先用表格呈现对比与多字段信息）',
       'trait.tables.less': '减弱（避免使用表格，改用列表或段落）',
+      'trait.warmth.default': '默认',
+      'trait.warmth.more': '增强（更友好、更亲近）',
+      'trait.warmth.less': '减弱（更专业、事实性更强）',
+      'trait.enthusiasm.default': '默认',
+      'trait.enthusiasm.more': '增强（更加活力充沛）',
+      'trait.enthusiasm.less': '减弱（更加冷静沉着）',
       'trait.replyLength.concise': '简洁（只讲要点，不展开）',
       'trait.replyLength.normal': '适中（不额外约束）',
       'trait.replyLength.detailed': '详尽（充分展开背景与推理）',
@@ -2441,6 +2499,10 @@ window.__ModuleLoader__.load({
       'meta.emoji.less': '少表情',
       'meta.tables.more': '多用表格',
       'meta.tables.less': '少用表格',
+      'meta.warmth.more': '更亲切',
+      'meta.warmth.less': '更专业',
+      'meta.enthusiasm.more': '更活力',
+      'meta.enthusiasm.less': '更冷静',
       'meta.language.zh': '中文',
       'meta.language.en': '英文',
       // —— 工作区绑定（0.8.1）——
@@ -2604,13 +2666,23 @@ window.__ModuleLoader__.load({
       'history.restoreSkippedNote': '已恢复 {count} 个，另有 {skipped} 个未恢复。',
       'history.diverged': '记录与当前配置对不上，无法撤销。可能有人手工改过配置文件。',
       'history.warning': '记录可能不完整：{reason}',
-      'history.footer': '撤销人设配置，不影响人设预设库。',
+      'history.footer': '撤销人设配置、预设库与工作区绑定改动。',
       'history.fields': '涉及 {fields}',
       'history.field.from': '原值',
       'history.field.to': '新值',
       'history.personasAdded': '新增预设 {names}',
       'history.personasRemoved': '删除预设 {names}',
       'history.personasUpdated': '覆盖预设 {names}',
+      'history.workspacesBound': '绑定工作区 {names}',
+      'history.workspacesUnbound': '解绑工作区 {names}',
+      'history.workspacesRebound': '改绑工作区 {names}',
+      'transfer.title': '预设包迁移',
+      'transfer.hint': '只迁移自建预设，不含「关于你」与当前配置；导入只新增、不覆盖同名，可在变更记录中撤销。',
+      'transfer.export': '导出预设包',
+      'transfer.import': '导入预设包',
+      'transfer.exported': '已导出 {count} 个自建预设',
+      'transfer.imported': '已新增 {added} 个预设，跳过 {skipped} 个同名或内容相同的预设',
+      'transfer.failed': '预设包操作失败：{reason}',
       // —— label：条目的人类可读上下文（0.8.0 打磨）——
       // 折叠行里「应用预设 · 自定义指令」答不了「应用的是什么」；有 label 时拼在来源后面。
       'history.labelSuffix': '：{label}',
@@ -2621,6 +2693,9 @@ window.__ModuleLoader__.load({
       'history.source.persona': '应用预设',
       'history.source.rollback': '撤销',
       'history.source.restorePersona': '恢复预设',
+      // 导入包的时间线来源徽标（按 action 判定，兼容旧记录）与工作区覆盖里的预设引用字段名
+      'history.source.import': '导入预设',
+      'history.field.personaRef': '绑定预设',
       // —— 变更记录：列表渲染补充（0.8.0-d）——
       // 服务端没带回容量上限时的退路：宁可不提「最多保留 N 条」，也不编一个数字出来。
       'history.summaryCount': '最近 {count} 条',
@@ -2837,6 +2912,10 @@ window.__ModuleLoader__.load({
       'hint.emoji': 'Controls how much emoji appears in replies.',
       'field.tables': 'Tables',
       'hint.tables': 'Controls how much tables appear in replies.',
+      'field.warmth': 'Warmth',
+      'hint.warmth': 'Controls how friendly and approachable replies sound.',
+      'field.enthusiasm': 'Enthusiasm',
+      'hint.enthusiasm': 'Controls how energetic and upbeat replies sound.',
       'field.replyLength': 'Reply length',
       'field.activePersonaName': 'Last used persona',
       'hint.replyLength': 'Controls reply length; "Balanced" adds no constraint and lets the agent decide.',
@@ -2898,7 +2977,7 @@ window.__ModuleLoader__.load({
       'personas.drift': 'The current config matches no preset.',
       'personas.driftAction': 'Save as new preset',
       'personas.hint': 'Personas hold only the agent personality; your nickname and bio never switch with a persona.',
-      'personas.hintDetail': 'A persona covers style, traits (headings & lists / emoji / tables), reply length, reply language and custom instructions — never the nickname, occupation or bio under "About you". Built-in personas ship with the plugin and cannot be deleted.',
+      'personas.hintDetail': 'A persona covers style, traits (headings & lists / emoji / tables / warmth / enthusiasm), reply length, reply language and custom instructions — never the nickname, occupation or bio under "About you". Built-in personas ship with the plugin and cannot be deleted.',
       'style.professional': 'Professional',
       'style.casual': 'Casual',
       'style.humorous': 'Humorous',
@@ -2913,6 +2992,12 @@ window.__ModuleLoader__.load({
       'trait.tables.default': 'Default',
       'trait.tables.more': 'More (prefer tables for comparisons and multi-field data)',
       'trait.tables.less': 'Less (avoid tables; use lists or paragraphs)',
+      'trait.warmth.default': 'Default',
+      'trait.warmth.more': 'More (warmer and more approachable)',
+      'trait.warmth.less': 'Less (more professional and fact-focused)',
+      'trait.enthusiasm.default': 'Default',
+      'trait.enthusiasm.more': 'More (more energetic and upbeat)',
+      'trait.enthusiasm.less': 'Less (calmer and more composed)',
       'trait.replyLength.concise': 'Concise (key points only)',
       'trait.replyLength.normal': 'Balanced (no extra constraint)',
       'trait.replyLength.detailed': 'Detailed (expand background and reasoning)',
@@ -2925,6 +3010,10 @@ window.__ModuleLoader__.load({
       'meta.emoji.less': 'Less emoji',
       'meta.tables.more': 'More tables',
       'meta.tables.less': 'Fewer tables',
+      'meta.warmth.more': 'Warmer',
+      'meta.warmth.less': 'More formal',
+      'meta.enthusiasm.more': 'More upbeat',
+      'meta.enthusiasm.less': 'Calmer',
       'meta.language.zh': 'Chinese',
       'meta.language.en': 'English',
       // —— Workspace bindings (0.8.1) ——
@@ -3075,13 +3164,23 @@ window.__ModuleLoader__.load({
       'history.restoreSkippedNote': 'Restored {count}; {skipped} were not restored.',
       'history.diverged': 'The history does not match the current config, so it cannot be undone. The config file may have been edited by hand.',
       'history.warning': 'The history may be incomplete: {reason}',
-      'history.footer': 'Undoes persona settings only; your preset library is untouched.',
+      'history.footer': 'Undoes changes to persona settings, presets, and workspace bindings.',
       'history.fields': 'Touches {fields}',
       'history.field.from': 'was',
       'history.field.to': 'now',
       'history.personasAdded': 'Added preset {names}',
       'history.personasRemoved': 'Deleted preset {names}',
       'history.personasUpdated': 'Overwrote preset {names}',
+      'history.workspacesBound': 'Bound workspace {names}',
+      'history.workspacesUnbound': 'Unbound workspace {names}',
+      'history.workspacesRebound': 'Rebound workspace {names}',
+      'transfer.title': 'Preset packs',
+      'transfer.hint': 'Migrates custom presets only — never “About you” or active settings. Imports only add new presets, never overwrite same-name ones, and can be undone in history.',
+      'transfer.export': 'Export preset pack',
+      'transfer.import': 'Import preset pack',
+      'transfer.exported': 'Exported {count} custom presets',
+      'transfer.imported': 'Added {added} presets; skipped {skipped} same-name or identical presets',
+      'transfer.failed': 'Preset pack operation failed: {reason}',
       'history.labelSuffix': ': {label}',
       'history.source.web': 'Web save',
       'history.source.command': 'Slash command',
@@ -3090,6 +3189,8 @@ window.__ModuleLoader__.load({
       'history.source.persona': 'Preset applied',
       'history.source.rollback': 'Undo',
       'history.source.restorePersona': 'Preset restored',
+      'history.source.import': 'Preset import',
+      'history.field.personaRef': 'Bound preset',
       // —— Change history: list rendering (0.8.0-d) ——
       // Fallback for when the server did not report a capacity: better to omit
       // "keeps up to N" than to invent a number that reads like a promise.
@@ -3302,6 +3403,10 @@ window.__ModuleLoader__.load({
       'hint.emoji': 'Определяет, сколько эмодзи появляется в ответах.',
       'field.tables': 'Таблицы',
       'hint.tables': 'Определяет, насколько часто в ответах встречаются таблицы.',
+      'field.warmth': 'Дружелюбие',
+      'hint.warmth': 'Определяет, насколько тёплый и близкий тон используют ответы.',
+      'field.enthusiasm': 'Энтузиазм',
+      'hint.enthusiasm': 'Определяет, насколько энергичный и воодушевлённый тон используют ответы.',
       'field.replyLength': 'Длина ответов',
       'field.activePersonaName': 'Последняя использованная персона',
       'hint.replyLength': 'Определяет объём ответа; «Умеренно» не добавляет ограничений — агент решает сам.',
@@ -3362,7 +3467,7 @@ window.__ModuleLoader__.load({
       'personas.drift': 'Текущая конфигурация не совпадает ни с одним пресетом.',
       'personas.driftAction': 'Сохранить как новый пресет',
       'personas.hint': 'Пресет хранит только личность агента; ваш никнейм и описание при смене пресета не меняются.',
-      'personas.hintDetail': 'Персона покрывает стиль, черты (заголовки и списки / эмодзи / таблицы), длину ответов, язык вывода и свои инструкции — но никогда никнейм, род занятий и описание из раздела «О вас». Встроенные персоны поставляются с плагином и не удаляются.',
+      'personas.hintDetail': 'Персона покрывает стиль, черты (заголовки и списки / эмодзи / таблицы / дружелюбие / энтузиазм), длину ответов, язык вывода и свои инструкции — но никогда никнейм, род занятий и описание из раздела «О вас». Встроенные персоны поставляются с плагином и не удаляются.',
       'style.professional': 'Профессиональный',
       'style.casual': 'Свободный',
       'style.humorous': 'С юмором',
@@ -3377,6 +3482,12 @@ window.__ModuleLoader__.load({
       'trait.tables.default': 'По умолчанию',
       'trait.tables.more': 'Больше (для сравнений и многополевых данных предпочитать таблицы)',
       'trait.tables.less': 'Меньше (избегать таблиц; использовать списки или абзацы)',
+      'trait.warmth.default': 'По умолчанию',
+      'trait.warmth.more': 'Больше (дружелюбнее и ближе)',
+      'trait.warmth.less': 'Меньше (профессиональнее, больше фактов)',
+      'trait.enthusiasm.default': 'По умолчанию',
+      'trait.enthusiasm.more': 'Больше (энергичнее и бодрее)',
+      'trait.enthusiasm.less': 'Меньше (спокойнее и выдержаннее)',
       'trait.replyLength.concise': 'Кратко (только суть)',
       'trait.replyLength.normal': 'Сбалансированно (без дополнительных ограничений)',
       'trait.replyLength.detailed': 'Подробно (раскрывать фон и ход рассуждений)',
@@ -3388,6 +3499,10 @@ window.__ModuleLoader__.load({
       'meta.emoji.less': 'Меньше эмодзи',
       'meta.tables.more': 'Чаще таблицы',
       'meta.tables.less': 'Реже таблицы',
+      'meta.warmth.more': 'Теплее',
+      'meta.warmth.less': 'Строже',
+      'meta.enthusiasm.more': 'Бодрее',
+      'meta.enthusiasm.less': 'Спокойнее',
       'meta.language.zh': 'Китайский',
       'meta.language.en': 'Английский',
       'group.bindings': 'привязки рабочих областей',
@@ -3534,13 +3649,23 @@ window.__ModuleLoader__.load({
       'history.restoreSkippedNote': 'Восстановлено: {count}; не восстановлено: {skipped}.',
       'history.diverged': 'История не совпадает с текущей конфигурацией, поэтому отмена невозможна. Возможно, файл конфигурации правили вручную.',
       'history.warning': 'История может быть неполной: {reason}',
-      'history.footer': 'Отменяются только настройки персоны; ваша библиотека пресетов не затрагивается.',
+      'history.footer': 'Отменяет изменения настроек персоны, пресетов и привязок рабочих областей.',
       'history.fields': 'Затронуты поля: {fields}',
       'history.field.from': 'было',
       'history.field.to': 'стало',
       'history.personasAdded': 'Добавлен пресет {names}',
       'history.personasRemoved': 'Удалён пресет {names}',
       'history.personasUpdated': 'Перезаписан пресет {names}',
+      'history.workspacesBound': 'Привязано рабочее пространство {names}',
+      'history.workspacesUnbound': 'Отвязано рабочее пространство {names}',
+      'history.workspacesRebound': 'Изменена привязка рабочего пространства {names}',
+      'transfer.title': 'Перенос пресетов',
+      'transfer.hint': 'Переносятся только пользовательские пресеты (не «О вас» и не текущие настройки). Импорт только добавляет новые, не перезаписывает одноимённые и отменяется в истории изменений.',
+      'transfer.export': 'Экспортировать набор пресетов',
+      'transfer.import': 'Импортировать набор пресетов',
+      'transfer.exported': 'Экспортировано пресетов: {count}',
+      'transfer.imported': 'Добавлено: {added}; пропущено (одноимённые или совпадающие): {skipped}',
+      'transfer.failed': 'Не удалось выполнить операцию с набором пресетов: {reason}',
       'history.labelSuffix': ': {label}',
       'history.source.web': 'Сохранение из веба',
       'history.source.command': 'Слэш-команда',
@@ -3549,6 +3674,8 @@ window.__ModuleLoader__.load({
       'history.source.persona': 'Применён пресет',
       'history.source.rollback': 'Отмена',
       'history.source.restorePersona': 'Пресет восстановлен',
+      'history.source.import': 'Импорт пресетов',
+      'history.field.personaRef': 'Привязанный пресет',
       'history.summaryCount': 'последних: {count}',
       'history.entryHint': 'Каждое изменение можно отменить',
       'history.entryHintMore': 'История изменений находится на странице плагина (Менеджер плагинов → Установленные → dsh-soul): там можно отменить изменение вместе со всеми последующими, восстановить удалённый пресет и очистить журнал.',
@@ -3749,6 +3876,10 @@ window.__ModuleLoader__.load({
       'hint.emoji': '返答での絵文字の使用量を調整します。',
       'field.tables': '表',
       'hint.tables': '返答での表の使用量を調整します。',
+      'field.warmth': '親しみやすさ',
+      'hint.warmth': '返答の親しみやすさと柔らかさを調整します。',
+      'field.enthusiasm': '熱意',
+      'hint.enthusiasm': '返答の活気と前向きさを調整します。',
       'field.replyLength': '返答の長さ',
       'field.activePersonaName': '最後に使ったプリセット',
       'hint.replyLength': '返答の長さを調整します。「標準」は追加の制約をせず、Agent が自分で判断します。',
@@ -3813,7 +3944,7 @@ window.__ModuleLoader__.load({
       'personas.drift': '現在の設定はどのプリセットとも一致していません。',
       'personas.driftAction': '新しいプリセットとして保存',
       'personas.hint': 'プリセットは Agent のペルソナだけを含みます。あなたのニックネームと自己紹介はプリセットを切り替えても変わりません。',
-      'personas.hintDetail': 'プリセットにはスタイル、特性（見出しとリスト / 絵文字 / 表）、返答の長さ、出力言語、カスタム指示が含まれます。「あなたについて」のニックネーム・職業・自己紹介は含まれません。内蔵プリセットはプラグインに同梱され、削除できません。',
+      'personas.hintDetail': 'プリセットにはスタイル、特性（見出しとリスト / 絵文字 / 表 / 親しみやすさ / 熱意）、返答の長さ、出力言語、カスタム指示が含まれます。「あなたについて」のニックネーム・職業・自己紹介は含まれません。内蔵プリセットはプラグインに同梱され、削除できません。',
       'style.professional': '専門的で厳密',
       'style.casual': '自然でくだけた',
       'style.humorous': 'ユーモアのある',
@@ -3828,6 +3959,12 @@ window.__ModuleLoader__.load({
       'trait.tables.default': 'デフォルト',
       'trait.tables.more': '強め（比較や複数項目は表を優先する）',
       'trait.tables.less': '弱め（表を使わず、リストや段落にする）',
+      'trait.warmth.default': 'デフォルト',
+      'trait.warmth.more': '強め（より親しみやすく、柔らかく）',
+      'trait.warmth.less': '弱め（より専門的で事実重視）',
+      'trait.enthusiasm.default': 'デフォルト',
+      'trait.enthusiasm.more': '強め（より活気にあふれ、明るく）',
+      'trait.enthusiasm.less': '弱め（より冷静沈着に）',
       'trait.replyLength.concise': '簡潔（要点だけを示す）',
       'trait.replyLength.normal': '標準（追加の制約なし）',
       'trait.replyLength.detailed': '詳細（背景と推論まで十分に展開する）',
@@ -3840,6 +3977,10 @@ window.__ModuleLoader__.load({
       'meta.emoji.less': '絵文字少なめ',
       'meta.tables.more': '表多め',
       'meta.tables.less': '表少なめ',
+      'meta.warmth.more': '親しみ強め',
+      'meta.warmth.less': '専門寄り',
+      'meta.enthusiasm.more': '活気強め',
+      'meta.enthusiasm.less': '冷静寄り',
       'meta.language.zh': '中国語',
       'meta.language.en': '英語',
       // —— 工作区绑定（0.8.1）——
@@ -3998,13 +4139,23 @@ window.__ModuleLoader__.load({
       'history.restoreSkippedNote': '{count} 件を復元し、{skipped} 件は復元しませんでした。',
       'history.diverged': '履歴と現在の設定が一致しないため、元に戻せません。設定ファイルが手で編集された可能性があります。',
       'history.warning': '履歴が不完全かもしれません：{reason}',
-      'history.footer': 'ペルソナ設定を元に戻します。プリセットライブラリには影響しません。',
+      'history.footer': 'ペルソナ設定・プリセット・ワークスペースのバインド変更を元に戻します。',
       'history.fields': '対象 {fields}',
       'history.field.from': '変更前',
       'history.field.to': '変更後',
       'history.personasAdded': 'プリセットを追加 {names}',
       'history.personasRemoved': 'プリセットを削除 {names}',
       'history.personasUpdated': 'プリセットを上書き {names}',
+      'history.workspacesBound': 'ワークスペースをバインド {names}',
+      'history.workspacesUnbound': 'ワークスペースのバインドを解除 {names}',
+      'history.workspacesRebound': 'ワークスペースを再バインド {names}',
+      'transfer.title': 'プリセットの移行',
+      'transfer.hint': '独自プリセットのみ移行します（「あなたについて」と現在の設定は含みません）。インポートは追加のみで同名は上書きせず、変更履歴から取り消せます。',
+      'transfer.export': 'プリセットをエクスポート',
+      'transfer.import': 'プリセットをインポート',
+      'transfer.exported': '独自プリセットを {count} 件エクスポートしました',
+      'transfer.imported': '{added} 件追加、同名・同一内容の {skipped} 件をスキップしました',
+      'transfer.failed': 'プリセットパックの操作に失敗しました：{reason}',
       // —— label：条目的人类可读上下文（0.8.0 打磨）——
       'history.labelSuffix': '：{label}',
       'history.source.web': 'Web から保存',
@@ -4014,6 +4165,8 @@ window.__ModuleLoader__.load({
       'history.source.persona': 'プリセットを適用',
       'history.source.rollback': '元に戻す',
       'history.source.restorePersona': 'プリセットを復元',
+      'history.source.import': 'プリセットのインポート',
+      'history.field.personaRef': 'バインドされたプリセット',
       // —— 变更记录：列表渲染补充（0.8.0-d）——
       'history.summaryCount': '直近 {count} 件',
       'history.entryHint': '変更は元に戻せます',
@@ -4221,6 +4374,10 @@ window.__ModuleLoader__.load({
       'hint.emoji': 'Controla cuánto usa emojis en las respuestas.',
       'field.tables': 'Tablas',
       'hint.tables': 'Controla cuánto usa tablas en las respuestas.',
+      'field.warmth': 'Cercanía',
+      'hint.warmth': 'Controla lo cálido y cercano que suenan las respuestas.',
+      'field.enthusiasm': 'Entusiasmo',
+      'hint.enthusiasm': 'Controla lo enérgico y animado que suenan las respuestas.',
       'field.replyLength': 'Longitud de respuesta',
       'field.activePersonaName': 'Último preajuste usado',
       'hint.replyLength': 'Controla la extensión de las respuestas; «Equilibrado» no añade restricciones y lo decide el agente.',
@@ -4283,7 +4440,7 @@ window.__ModuleLoader__.load({
       'personas.drift': 'La configuración actual no coincide con ningún preajuste.',
       'personas.driftAction': 'Guardar como preajuste nuevo',
       'personas.hint': 'Los preajustes solo contienen la persona del agente; tu apodo y tu autodescripción no cambian al cambiar de preajuste.',
-      'personas.hintDetail': 'Un preajuste incluye estilo, rasgos (títulos y listas / emoji / tablas), longitud de respuesta, idioma de salida e instrucciones personalizadas; no incluye el apodo, la profesión ni la autodescripción de «Sobre ti». Los preajustes integrados vienen con el plugin y no se pueden borrar.',
+      'personas.hintDetail': 'Un preajuste incluye estilo, rasgos (títulos y listas / emoji / tablas / cercanía / entusiasmo), longitud de respuesta, idioma de salida e instrucciones personalizadas; no incluye el apodo, la profesión ni la autodescripción de «Sobre ti». Los preajustes integrados vienen con el plugin y no se pueden borrar.',
       'style.professional': 'Profesional y riguroso',
       'style.casual': 'Relajado y natural',
       'style.humorous': 'Con humor',
@@ -4298,6 +4455,12 @@ window.__ModuleLoader__.load({
       'trait.tables.default': 'Predeterminado',
       'trait.tables.more': 'Más (tablas para comparar y para varios campos)',
       'trait.tables.less': 'Menos (sin tablas; listas o párrafos)',
+      'trait.warmth.default': 'Predeterminado',
+      'trait.warmth.more': 'Más (más cálido y cercano)',
+      'trait.warmth.less': 'Menos (más profesional y factual)',
+      'trait.enthusiasm.default': 'Predeterminado',
+      'trait.enthusiasm.more': 'Más (más enérgico y animado)',
+      'trait.enthusiasm.less': 'Menos (más sereno y calmado)',
       'trait.replyLength.concise': 'Conciso (solo lo esencial, sin desarrollar)',
       'trait.replyLength.normal': 'Equilibrado (sin restricciones extra)',
       'trait.replyLength.detailed': 'Detallado (desarrolla contexto y razonamiento)',
@@ -4310,6 +4473,10 @@ window.__ModuleLoader__.load({
       'meta.emoji.less': 'Menos emoji',
       'meta.tables.more': 'Más tablas',
       'meta.tables.less': 'Menos tablas',
+      'meta.warmth.more': 'Más cercano',
+      'meta.warmth.less': 'Más formal',
+      'meta.enthusiasm.more': 'Más animado',
+      'meta.enthusiasm.less': 'Más sereno',
       'meta.language.zh': 'Chino',
       'meta.language.en': 'Inglés',
       // —— 工作区绑定（0.8.1）——
@@ -4468,13 +4635,23 @@ window.__ModuleLoader__.load({
       'history.restoreSkippedNote': 'Se restauraron {count}; {skipped} no se restauraron.',
       'history.diverged': 'El historial no coincide con la configuración actual, así que no se puede deshacer. Puede que alguien haya editado el archivo a mano.',
       'history.warning': 'El historial puede estar incompleto: {reason}',
-      'history.footer': 'Deshace la configuración de persona; no afecta a la biblioteca de preajustes.',
+      'history.footer': 'Deshace cambios de configuración de persona, preajustes y vinculaciones de espacios de trabajo.',
       'history.fields': 'Afecta a {fields}',
       'history.field.from': 'Antes',
       'history.field.to': 'Después',
       'history.personasAdded': 'Preajustes añadidos {names}',
       'history.personasRemoved': 'Preajustes borrados {names}',
       'history.personasUpdated': 'Preajustes sobrescritos {names}',
+      'history.workspacesBound': 'Espacio de trabajo vinculado {names}',
+      'history.workspacesUnbound': 'Espacio de trabajo desvinculado {names}',
+      'history.workspacesRebound': 'Vinculación del espacio de trabajo cambiada {names}',
+      'transfer.title': 'Migrar preajustes',
+      'transfer.hint': 'Solo migra preajustes propios (no «Sobre ti» ni la configuración activa). La importación solo añade, no sobrescribe nombres repetidos y se puede deshacer en el historial.',
+      'transfer.export': 'Exportar paquete de preajustes',
+      'transfer.import': 'Importar paquete de preajustes',
+      'transfer.exported': 'Se exportaron {count} preajustes propios',
+      'transfer.imported': 'Se añadieron {added} preajustes; se omitieron {skipped} por nombre repetido o contenido idéntico',
+      'transfer.failed': 'Falló la operación con el paquete de preajustes: {reason}',
       // —— label：条目的人类可读上下文（0.8.0 打磨）——
       'history.labelSuffix': ': {label}',
       'history.source.web': 'Guardado desde la web',
@@ -4484,6 +4661,8 @@ window.__ModuleLoader__.load({
       'history.source.persona': 'Aplicar preajuste',
       'history.source.rollback': 'Deshacer',
       'history.source.restorePersona': 'Restaurar preajuste',
+      'history.source.import': 'Importar preajustes',
+      'history.field.personaRef': 'Preajuste vinculado',
       // —— 变更记录：列表渲染补充（0.8.0-d）——
       'history.summaryCount': 'Últimos {count}',
       'history.entryHint': 'Los cambios se pueden deshacer',
@@ -4691,6 +4870,10 @@ window.__ModuleLoader__.load({
       'hint.emoji': 'Contrôle l’usage des emojis dans les réponses.',
       'field.tables': 'Tableaux',
       'hint.tables': 'Contrôle l’usage des tableaux dans les réponses.',
+      'field.warmth': 'Chaleur',
+      'hint.warmth': 'Contrôle le ton chaleureux et proche des réponses.',
+      'field.enthusiasm': 'Enthousiasme',
+      'hint.enthusiasm': 'Contrôle l’énergie et le dynamisme des réponses.',
       'field.replyLength': 'Longueur de réponse',
       'field.activePersonaName': 'Dernier préréglage utilisé',
       'hint.replyLength': 'Contrôle la longueur des réponses ; « Équilibré » n’ajoute aucune contrainte et laisse l’agent juger.',
@@ -4753,7 +4936,7 @@ window.__ModuleLoader__.load({
       'personas.drift': 'La configuration actuelle ne correspond à aucun préréglage.',
       'personas.driftAction': 'Enregistrer comme nouveau préréglage',
       'personas.hint': 'Les préréglages ne contiennent que la persona de l’agent ; ton surnom et ta présentation ne changent pas quand tu changes de préréglage.',
-      'personas.hintDetail': 'Un préréglage contient le style, les traits (titres et listes / emoji / tableaux), la longueur de réponse, la langue de sortie et les instructions personnalisées ; il n’inclut ni le surnom, ni la profession, ni la présentation de « À propos de toi ». Les préréglages intégrés sont fournis avec le plugin et ne peuvent pas être supprimés.',
+      'personas.hintDetail': 'Un préréglage contient le style, les traits (titres et listes / emoji / tableaux / chaleur / enthousiasme), la longueur de réponse, la langue de sortie et les instructions personnalisées ; il n’inclut ni le surnom, ni la profession, ni la présentation de « À propos de toi ». Les préréglages intégrés sont fournis avec le plugin et ne peuvent pas être supprimés.',
       'style.professional': 'Professionnel et rigoureux',
       'style.casual': 'Décontracté et naturel',
       'style.humorous': 'Avec humour',
@@ -4768,6 +4951,12 @@ window.__ModuleLoader__.load({
       'trait.tables.default': 'Par défaut',
       'trait.tables.more': 'Plus (tableaux pour comparer et pour les champs multiples)',
       'trait.tables.less': 'Moins (sans tableaux ; listes ou paragraphes)',
+      'trait.warmth.default': 'Par défaut',
+      'trait.warmth.more': 'Plus (plus chaleureux et proche)',
+      'trait.warmth.less': 'Moins (plus professionnel et factuel)',
+      'trait.enthusiasm.default': 'Par défaut',
+      'trait.enthusiasm.more': 'Plus (plus énergique et dynamique)',
+      'trait.enthusiasm.less': 'Moins (plus calme et posé)',
       'trait.replyLength.concise': 'Concis (l’essentiel seulement, sans développement)',
       'trait.replyLength.normal': 'Équilibré (aucune contrainte supplémentaire)',
       'trait.replyLength.detailed': 'Détaillé (contexte et raisonnement développés)',
@@ -4780,6 +4969,10 @@ window.__ModuleLoader__.load({
       'meta.emoji.less': 'Moins d’emoji',
       'meta.tables.more': 'Plus de tableaux',
       'meta.tables.less': 'Moins de tableaux',
+      'meta.warmth.more': 'Plus chaleureux',
+      'meta.warmth.less': 'Plus formel',
+      'meta.enthusiasm.more': 'Plus dynamique',
+      'meta.enthusiasm.less': 'Plus posé',
       'meta.language.zh': 'Chinois',
       'meta.language.en': 'Anglais',
       // —— 工作区绑定（0.8.1）——
@@ -4938,13 +5131,23 @@ window.__ModuleLoader__.load({
       'history.restoreSkippedNote': '{count} restaurés ; {skipped} non restaurés.',
       'history.diverged': 'L’historique ne correspond pas à la configuration actuelle : impossible d’annuler. Quelqu’un a peut-être modifié le fichier à la main.',
       'history.warning': 'L’historique est peut-être incomplet : {reason}',
-      'history.footer': 'Annule la configuration de persona ; sans effet sur la bibliothèque de préréglages.',
+      'history.footer': 'Annule les modifications de configuration de persona, de préréglages et de liaisons d’espaces de travail.',
       'history.fields': 'Concerne {fields}',
       'history.field.from': 'Avant',
       'history.field.to': 'Après',
       'history.personasAdded': 'Préréglages ajoutés {names}',
       'history.personasRemoved': 'Préréglages supprimés {names}',
       'history.personasUpdated': 'Préréglages écrasés {names}',
+      'history.workspacesBound': 'Espace de travail lié {names}',
+      'history.workspacesUnbound': 'Espace de travail délié {names}',
+      'history.workspacesRebound': 'Liaison de l’espace de travail modifiée {names}',
+      'transfer.title': 'Migration des préréglages',
+      'transfer.hint': 'Ne migre que vos préréglages (ni «À propos de vous» ni la configuration active). L’import ajoute sans écraser les homonymes et peut être annulé dans l’historique.',
+      'transfer.export': 'Exporter le pack de préréglages',
+      'transfer.import': 'Importer un pack de préréglages',
+      'transfer.exported': '{count} préréglages personnels exportés',
+      'transfer.imported': '{added} préréglages ajoutés, {skipped} ignorés (homonyme ou contenu identique)',
+      'transfer.failed': 'Échec de l’opération sur le pack de préréglages : {reason}',
       // —— label：条目的人类可读上下文（0.8.0 打磨）——
       'history.labelSuffix': ' : {label}',
       'history.source.web': 'Enregistré depuis le web',
@@ -4954,6 +5157,8 @@ window.__ModuleLoader__.load({
       'history.source.persona': 'Appliquer un préréglage',
       'history.source.rollback': 'Annulation',
       'history.source.restorePersona': 'Restauration de préréglage',
+      'history.source.import': 'Import de préréglages',
+      'history.field.personaRef': 'Préréglage lié',
       // —— 变更记录：列表渲染补充（0.8.0-d）——
       'history.summaryCount': '{count} dernières',
       'history.entryHint': 'Les modifications peuvent être annulées',
@@ -5161,6 +5366,10 @@ window.__ModuleLoader__.load({
       'hint.emoji': 'Steuert, wie stark Antworten Emojis nutzen.',
       'field.tables': 'Tabellen',
       'hint.tables': 'Steuert, wie stark Antworten Tabellen nutzen.',
+      'field.warmth': 'Herzlichkeit',
+      'hint.warmth': 'Steuert, wie freundlich und zugänglich Antworten klingen.',
+      'field.enthusiasm': 'Begeisterung',
+      'hint.enthusiasm': 'Steuert, wie energiegeladen und lebendig Antworten klingen.',
       'field.replyLength': 'Antwortlänge',
       'field.activePersonaName': 'Zuletzt genutzte Voreinstellung',
       'hint.replyLength': 'Steuert die Länge der Antworten; „Ausgewogen“ setzt keine zusätzliche Grenze und überlässt es dem Agenten.',
@@ -5223,7 +5432,7 @@ window.__ModuleLoader__.load({
       'personas.drift': 'Die aktuelle Konfiguration entspricht keiner Voreinstellung.',
       'personas.driftAction': 'Als neue Voreinstellung speichern',
       'personas.hint': 'Voreinstellungen enthalten nur die Persona des Agenten; dein Spitzname und deine Selbstbeschreibung wechseln nicht mit.',
-      'personas.hintDetail': 'Eine Voreinstellung enthält Stil, Merkmale (Überschriften und Listen / Emoji / Tabellen), Antwortlänge, Ausgabesprache und benutzerdefinierte Anweisungen; nicht enthalten sind Spitzname, Beruf und Selbstbeschreibung aus „Über dich“. Integrierte Voreinstellungen kommen mit dem Plugin und sind nicht löschbar.',
+      'personas.hintDetail': 'Eine Voreinstellung enthält Stil, Merkmale (Überschriften und Listen / Emoji / Tabellen / Herzlichkeit / Begeisterung), Antwortlänge, Ausgabesprache und benutzerdefinierte Anweisungen; nicht enthalten sind Spitzname, Beruf und Selbstbeschreibung aus „Über dich“. Integrierte Voreinstellungen kommen mit dem Plugin und sind nicht löschbar.',
       'style.professional': 'Professionell und streng',
       'style.casual': 'Locker und natürlich',
       'style.humorous': 'Humorvoll',
@@ -5238,6 +5447,12 @@ window.__ModuleLoader__.load({
       'trait.tables.default': 'Standard',
       'trait.tables.more': 'Mehr (Tabellen für Vergleiche und mehrere Felder)',
       'trait.tables.less': 'Weniger (keine Tabellen; Listen oder Fließtext)',
+      'trait.warmth.default': 'Standard',
+      'trait.warmth.more': 'Mehr (freundlicher und zugänglicher)',
+      'trait.warmth.less': 'Weniger (professioneller und sachlicher)',
+      'trait.enthusiasm.default': 'Standard',
+      'trait.enthusiasm.more': 'Mehr (energiegeladener und lebendiger)',
+      'trait.enthusiasm.less': 'Weniger (ruhiger und gefasster)',
       'trait.replyLength.concise': 'Knapp (nur das Wesentliche, ohne Ausführung)',
       'trait.replyLength.normal': 'Ausgewogen (keine Zusatzregel)',
       'trait.replyLength.detailed': 'Ausführlich (Hintergrund und Begründung entfalten)',
@@ -5250,6 +5465,10 @@ window.__ModuleLoader__.load({
       'meta.emoji.less': 'Weniger Emoji',
       'meta.tables.more': 'Mehr Tabellen',
       'meta.tables.less': 'Weniger Tabellen',
+      'meta.warmth.more': 'Herzlicher',
+      'meta.warmth.less': 'Sachlicher',
+      'meta.enthusiasm.more': 'Lebendiger',
+      'meta.enthusiasm.less': 'Ruhiger',
       'meta.language.zh': 'Chinesisch',
       'meta.language.en': 'Englisch',
       // —— 工作区绑定（0.8.1）——
@@ -5408,13 +5627,23 @@ window.__ModuleLoader__.load({
       'history.restoreSkippedNote': '{count} wiederhergestellt; {skipped} nicht wiederhergestellt.',
       'history.diverged': 'Der Verlauf passt nicht zur aktuellen Konfiguration; Rückgängig ist nicht möglich. Vielleicht wurde die Datei von Hand bearbeitet.',
       'history.warning': 'Der Verlauf ist eventuell unvollständig: {reason}',
-      'history.footer': 'Macht die Persona-Konfiguration rückgängig; die Voreinstellungsbibliothek bleibt unberührt.',
+      'history.footer': 'Macht Änderungen an Persona-Einstellungen, Voreinstellungen und Arbeitsbereich-Bindungen rückgängig.',
       'history.fields': 'Betrifft {fields}',
       'history.field.from': 'Vorher',
       'history.field.to': 'Nachher',
       'history.personasAdded': 'Voreinstellungen hinzugefügt {names}',
       'history.personasRemoved': 'Voreinstellungen gelöscht {names}',
       'history.personasUpdated': 'Voreinstellungen überschrieben {names}',
+      'history.workspacesBound': 'Arbeitsbereich gebunden {names}',
+      'history.workspacesUnbound': 'Arbeitsbereich gelöst {names}',
+      'history.workspacesRebound': 'Bindung des Arbeitsbereichs geändert {names}',
+      'transfer.title': 'Voreinstellungen übertragen',
+      'transfer.hint': 'Überträgt nur eigene Voreinstellungen (weder „Über dich“ noch aktive Einstellungen). Der Import fügt nur hinzu, überschreibt keine Namensgleichen und ist über die Änderungshistorie rückgängig machbar.',
+      'transfer.export': 'Voreinstellungspaket exportieren',
+      'transfer.import': 'Voreinstellungspaket importieren',
+      'transfer.exported': '{count} eigene Voreinstellungen exportiert',
+      'transfer.imported': '{added} Voreinstellungen hinzugefügt, {skipped} übersprungen (gleicher Name oder gleicher Inhalt)',
+      'transfer.failed': 'Voreinstellungspaket fehlgeschlagen: {reason}',
       // —— label：条目的人类可读上下文（0.8.0 打磨）——
       'history.labelSuffix': ': {label}',
       'history.source.web': 'Im Web gespeichert',
@@ -5424,6 +5653,8 @@ window.__ModuleLoader__.load({
       'history.source.persona': 'Voreinstellung angewendet',
       'history.source.rollback': 'Rückgängig',
       'history.source.restorePersona': 'Voreinstellung wiederhergestellt',
+      'history.source.import': 'Preset-Import',
+      'history.field.personaRef': 'Gebundene Voreinstellung',
       // —— 变更记录：列表渲染补充（0.8.0-d）——
       'history.summaryCount': 'Letzte {count}',
       'history.entryHint': 'Änderungen lassen sich rückgängig machen',
@@ -5631,6 +5862,10 @@ window.__ModuleLoader__.load({
       'hint.emoji': 'Controla o quanto as respostas usam emojis.',
       'field.tables': 'Tabelas',
       'hint.tables': 'Controla o quanto as respostas usam tabelas.',
+      'field.warmth': 'Acolhimento',
+      'hint.warmth': 'Controla o quanto as respostas soam calorosas e próximas.',
+      'field.enthusiasm': 'Entusiasmo',
+      'hint.enthusiasm': 'Controla o quanto as respostas soam enérgicas e animadas.',
       'field.replyLength': 'Comprimento da resposta',
       'field.activePersonaName': 'Última predefinição usada',
       'hint.replyLength': 'Controla o tamanho das respostas; “Equilibrado” não impõe limite e deixa a decisão com o agente.',
@@ -5693,7 +5928,7 @@ window.__ModuleLoader__.load({
       'personas.drift': 'A configuração atual não corresponde a nenhuma predefinição.',
       'personas.driftAction': 'Salvar como nova predefinição',
       'personas.hint': 'As predefinições contêm apenas a persona do agente; seu apelido e sua autoapresentação não mudam ao trocar de predefinição.',
-      'personas.hintDetail': 'Uma predefinição inclui estilo, características (títulos e listas / emoji / tabelas), comprimento da resposta, idioma de saída e instruções personalizadas; não inclui apelido, profissão nem autoapresentação de “Sobre você”. As predefinições integradas vêm com o plugin e não podem ser excluídas.',
+      'personas.hintDetail': 'Uma predefinição inclui estilo, características (títulos e listas / emoji / tabelas / acolhimento / entusiasmo), comprimento da resposta, idioma de saída e instruções personalizadas; não inclui apelido, profissão nem autoapresentação de “Sobre você”. As predefinições integradas vêm com o plugin e não podem ser excluídas.',
       'style.professional': 'Profissional e rigoroso',
       'style.casual': 'Descontraído e natural',
       'style.humorous': 'Bem-humorado',
@@ -5708,6 +5943,12 @@ window.__ModuleLoader__.load({
       'trait.tables.default': 'Padrão',
       'trait.tables.more': 'Mais (tabelas para comparações e vários campos)',
       'trait.tables.less': 'Menos (sem tabelas; listas ou parágrafos)',
+      'trait.warmth.default': 'Padrão',
+      'trait.warmth.more': 'Mais (mais caloroso e próximo)',
+      'trait.warmth.less': 'Menos (mais profissional e factual)',
+      'trait.enthusiasm.default': 'Padrão',
+      'trait.enthusiasm.more': 'Mais (mais enérgico e animado)',
+      'trait.enthusiasm.less': 'Menos (mais calmo e sereno)',
       'trait.replyLength.concise': 'Conciso (só o essencial, sem desenvolver)',
       'trait.replyLength.normal': 'Equilibrado (sem restrição extra)',
       'trait.replyLength.detailed': 'Detalhado (desenvolve contexto e raciocínio)',
@@ -5720,6 +5961,10 @@ window.__ModuleLoader__.load({
       'meta.emoji.less': 'Menos emoji',
       'meta.tables.more': 'Mais tabelas',
       'meta.tables.less': 'Menos tabelas',
+      'meta.warmth.more': 'Mais acolhedor',
+      'meta.warmth.less': 'Mais formal',
+      'meta.enthusiasm.more': 'Mais animado',
+      'meta.enthusiasm.less': 'Mais sereno',
       'meta.language.zh': 'Chinês',
       'meta.language.en': 'Inglês',
       // —— 工作区绑定（0.8.1）——
@@ -5878,13 +6123,23 @@ window.__ModuleLoader__.load({
       'history.restoreSkippedNote': '{count} restauradas; {skipped} não restauradas.',
       'history.diverged': 'O histórico não bate com a configuração atual, então não é possível desfazer. Talvez alguém tenha editado o arquivo à mão.',
       'history.warning': 'O histórico pode estar incompleto: {reason}',
-      'history.footer': 'Desfaz a configuração de persona; não afeta a biblioteca de predefinições.',
+      'history.footer': 'Desfaz alterações de configuração de persona, predefinições e vínculos de espaços de trabalho.',
       'history.fields': 'Envolve {fields}',
       'history.field.from': 'Antes',
       'history.field.to': 'Depois',
       'history.personasAdded': 'Predefinições adicionadas {names}',
       'history.personasRemoved': 'Predefinições excluídas {names}',
       'history.personasUpdated': 'Predefinições sobrescritas {names}',
+      'history.workspacesBound': 'Espaço de trabalho vinculado {names}',
+      'history.workspacesUnbound': 'Espaço de trabalho desvinculado {names}',
+      'history.workspacesRebound': 'Vinculação do espaço de trabalho alterada {names}',
+      'transfer.title': 'Migrar predefinições',
+      'transfer.hint': 'Migra apenas predefinições próprias (não «Sobre você» nem a configuração ativa). A importação só adiciona, não sobrescreve nomes iguais e pode ser desfeita no histórico.',
+      'transfer.export': 'Exportar pacote de predefinições',
+      'transfer.import': 'Importar pacote de predefinições',
+      'transfer.exported': '{count} predefinições próprias exportadas',
+      'transfer.imported': '{added} predefinições adicionadas, {skipped} ignoradas (nome repetido ou conteúdo idêntico)',
+      'transfer.failed': 'Falha na operação do pacote de predefinições: {reason}',
       // —— label：条目的人类可读上下文（0.8.0 打磨）——
       'history.labelSuffix': ': {label}',
       'history.source.web': 'Salvo pela web',
@@ -5894,6 +6149,8 @@ window.__ModuleLoader__.load({
       'history.source.persona': 'Aplicar predefinição',
       'history.source.rollback': 'Desfazer',
       'history.source.restorePersona': 'Restaurar predefinição',
+      'history.source.import': 'Importar predefinições',
+      'history.field.personaRef': 'Predefinição vinculada',
       // —— 变更记录：列表渲染补充（0.8.0-d）——
       'history.summaryCount': 'Últimas {count}',
       'history.entryHint': 'As alterações podem ser desfeitas',
@@ -6099,6 +6356,8 @@ window.__ModuleLoader__.load({
       headingLists: TRAIT_VALUES,
       emoji: TRAIT_VALUES,
       tables: TRAIT_VALUES,
+      warmth: TRAIT_VALUES,
+      enthusiasm: TRAIT_VALUES,
       language: LANGUAGE_VALUES
     }
     const META_FIELD_DEFAULTS = {
@@ -6106,6 +6365,8 @@ window.__ModuleLoader__.load({
       headingLists: 'default',
       emoji: 'default',
       tables: 'default',
+      warmth: 'default',
+      enthusiasm: 'default',
       language: 'zh'
     }
     // 输出语言选项（各 UI 语言下均自解释，不进词典）
@@ -6138,7 +6399,7 @@ window.__ModuleLoader__.load({
     //     并防抖到最后一个合法值才提交（非法值不发请求，否则整单 400）。
     //   · EXTERNALLY_MANAGED —— 由别的界面就地管理，这张表单连草稿都不持有。
     const ABOUT_FIELD_KEYS = ['nickname', 'occupation', 'bio']
-    const TRAIT_FIELD_KEYS = ['style', 'headingLists', 'emoji', 'tables', 'replyLength', 'customInstructions']
+    const TRAIT_FIELD_KEYS = ['style', 'headingLists', 'emoji', 'tables', 'warmth', 'enthusiasm', 'replyLength', 'customInstructions']
     const IMMEDIATE_FIELD_KEYS = ['enabled', 'requireToolConfirmation', 'showQuickToggle', 'quoteAsContext', 'showOverviewInSidebar', 'trailEnabled', 'runIndicatorEnabled', 'runIndicatorShape', 'trailColor', 'trailSpeed', 'trailWidth', 'subagentInheritPersona', 'subagentPersona', 'language']
     // 表单以草稿持有、需要点保存才落盘的字段（dirty 检测与分区保存载荷共用）。
     const FORM_FIELD_KEYS = [...ABOUT_FIELD_KEYS, ...TRAIT_FIELD_KEYS]
@@ -6169,7 +6430,7 @@ window.__ModuleLoader__.load({
     // 其中真正参与 compilePrompt 的字段子集。
     // 提示词预览只依赖它们：改光轨颜色 / 粗细、切换 set_persona 确认模式都不会改变
     // 编译结果，不该因此重新请求，也不该让预览被标成「未保存」。
-    const PROMPT_FIELD_KEYS = ['enabled', 'nickname', 'occupation', 'bio', 'style', 'headingLists', 'emoji', 'tables', 'replyLength', 'language', 'customInstructions']
+    const PROMPT_FIELD_KEYS = ['enabled', 'nickname', 'occupation', 'bio', 'style', 'headingLists', 'emoji', 'tables', 'warmth', 'enthusiasm', 'replyLength', 'language', 'customInstructions']
 
     // —— 变更记录（0.8.0）——
     //
@@ -6185,6 +6446,8 @@ window.__ModuleLoader__.load({
       headingLists: 'field.headingLists',
       emoji: 'field.emoji',
       tables: 'field.tables',
+      warmth: 'field.warmth',
+      enthusiasm: 'field.enthusiasm',
       replyLength: 'field.replyLength',
       language: 'field.language',
       customInstructions: 'field.instructions',
@@ -6239,6 +6502,8 @@ window.__ModuleLoader__.load({
       headingLists: (value) => `trait.headingLists.${value}`,
       emoji: (value) => `trait.emoji.${value}`,
       tables: (value) => `trait.tables.${value}`,
+      warmth: (value) => `trait.warmth.${value}`,
+      enthusiasm: (value) => `trait.enthusiasm.${value}`,
       replyLength: (value) => `trait.replyLength.${value}`,
       trailSpeed: (value) => `trail.speed.${value}`,
       trailWidth: (value) => `trail.width.${value}`
@@ -6248,6 +6513,8 @@ window.__ModuleLoader__.load({
       headingLists: TRAIT_VALUES,
       emoji: TRAIT_VALUES,
       tables: TRAIT_VALUES,
+      warmth: TRAIT_VALUES,
+      enthusiasm: TRAIT_VALUES,
       replyLength: REPLY_LENGTH_VALUES,
       trailSpeed: TRAIL_SPEED_VALUES,
       trailWidth: TRAIL_WIDTH_VALUES
@@ -6629,7 +6896,11 @@ window.__ModuleLoader__.load({
         return t('history.timeDays', { count: String(Math.floor(hours / 24)) })
       }
 
-      const historySourceText = (source) => {
+      const historySourceText = (entry) => {
+        // 导入包是外部来源，和网页手动保存必须一眼分开；按 action 判断还能覆盖
+        // 早期写入的 `source: 'web', action: 'import'` 记录（不改历史文件契约）。
+        if (entry && entry.action === 'import') return t('history.source.import')
+        const source = entry && entry.source
         const key = `history.source.${String(source)}`
         return HISTORY_SOURCES.includes(source) ? t(key) : String(source)
       }
@@ -6662,13 +6933,29 @@ window.__ModuleLoader__.load({
         return { added, removed, updated }
       }
 
+      const historyWorkspaceEvents = (entry) => {
+        const events = (entry && entry.workspaces) || {}
+        const names = (list) => Array.isArray(list)
+          ? list.map((item) => item && item.workspaceId).filter(Boolean)
+          : []
+        return {
+          bound: names(events.added),
+          unbound: names(events.removed),
+          rebound: names(events.updated)
+        }
+      }
+
       const historyRowText = (entry) => {
         const parts = historyFieldNames(entry).map((key) => t(HISTORY_FIELD_LABELS[key] || key))
         const events = historyPersonaEvents(entry)
+        const wsEvents = historyWorkspaceEvents(entry)
         const sep = t('common.listSep')
         if (events.added.length > 0) parts.push(t('history.personasAdded', { names: events.added.join(sep) }))
         if (events.removed.length > 0) parts.push(t('history.personasRemoved', { names: events.removed.join(sep) }))
         if (events.updated.length > 0) parts.push(t('history.personasUpdated', { names: events.updated.join(sep) }))
+        if (wsEvents.bound.length > 0) parts.push(t('history.workspacesBound', { names: wsEvents.bound.join(sep) }))
+        if (wsEvents.unbound.length > 0) parts.push(t('history.workspacesUnbound', { names: wsEvents.unbound.join(sep) }))
+        if (wsEvents.rebound.length > 0) parts.push(t('history.workspacesRebound', { names: wsEvents.rebound.join(sep) }))
         // label（如预设名）紧跟在第一个字段前说出来：「应用预设：苏格拉底式提问者 · 自定义指令」
         // —— 没有它，这一行答不了「应用的是什么」。旧记录没有 label，原样省略。
         if (typeof entry.label === 'string' && entry.label !== '') parts.unshift(t('history.labelSuffix', { label: entry.label }))
@@ -6687,35 +6974,111 @@ window.__ModuleLoader__.load({
         }))
       }
 
+      // 工作区与预设事件的结构化明细：折叠摘要只说「改绑了哪些」，
+      // 展开后要能核对「从哪个预设/覆盖改成了什么」，否则点「撤销」前无从判断。
+      const historyOverrideText = (override) => {
+        if (!override || typeof override !== 'object') return t('history.valueEmpty')
+        const parts = Object.keys(override).map((key) => {
+          const label = key === '__persona' ? t('history.field.personaRef') : t(HISTORY_FIELD_LABELS[key] || key)
+          return `${label}：${historyValueText(key, override[key])}`
+        })
+        return parts.length > 0 ? parts.join(t('common.listSep')) : t('history.valueEmpty')
+      }
+
+      const historyPersonaSummary = (entry) => {
+        const meta = personaRowMetaOf(entry, t)
+        return meta !== '' ? meta : t('personas.dimDefault')
+      }
+
+      const historyEventRows = (entry) => {
+        const rawPersonas = (entry && entry.personas) || {}
+        const events = historyPersonaEvents(entry)
+        const wsEvents = (entry && entry.workspaces) || {}
+        const list = (obj, key) => Array.isArray(obj && obj[key]) ? obj[key] : []
+        const rows = []
+        for (const name of events.added) {
+          // 历史只记新增的名字、不存内容，所以这里只给事件标题，不编造新值。
+          rows.push({ key: `persona-added:${name}`, label: t('history.personasAdded', { names: name }) })
+        }
+        for (const item of list(rawPersonas, 'updated')) {
+          // 覆盖事件同样只存旧内容，只给「原值」块，不谎报新值。
+          rows.push({
+            key: `persona-updated:${item.name}`,
+            label: t('history.personasUpdated', { names: item.name }),
+            from: historyPersonaSummary(item.entry)
+          })
+        }
+        for (const item of list(rawPersonas, 'removed')) {
+          rows.push({
+            key: `persona-removed:${item.name}`,
+            label: t('history.personasRemoved', { names: item.name }),
+            from: historyPersonaSummary(item.entry),
+            to: t('history.valueEmpty')
+          })
+        }
+        for (const item of list(wsEvents, 'added')) {
+          rows.push({
+            key: `workspace-added:${item.workspaceId}`,
+            label: t('history.workspacesBound', { names: item.workspaceId }),
+            to: historyOverrideText(item.override)
+          })
+        }
+        for (const item of list(wsEvents, 'updated')) {
+          rows.push({
+            key: `workspace-updated:${item.workspaceId}`,
+            label: t('history.workspacesRebound', { names: item.workspaceId }),
+            from: historyOverrideText(item.before),
+            to: historyOverrideText(item.after)
+          })
+        }
+        for (const item of list(wsEvents, 'removed')) {
+          rows.push({
+            key: `workspace-removed:${item.workspaceId}`,
+            label: t('history.workspacesUnbound', { names: item.workspaceId }),
+            from: historyOverrideText(item.override),
+            to: t('history.valueEmpty')
+          })
+        }
+        return rows
+      }
+
       // —— 外壳对齐宿主插件详情页（fO69Vq_ 前缀的样式）——
       // .detailSection：flex column、gap:12px；.sectionHead：baseline 对齐的标题行；
       // .sectionTitle：14px/500/20px；.sectionCount：12px 次要色。
       return e('section', { className: 'soul-detail-history', 'data-soul-history': 'true' },
         e('div', { className: 'soul-detail-history-head' },
           e('h4', { className: 'soul-detail-history-title' }, t('group.history')),
-          e('span', { className: 'soul-detail-history-count' }, historySummary)
-        ),
-        // —— 保留条数：与它约束的内容放在一起 ——
-        //
-        // 标题行说「最近 37 条 · 最多保留 200 条」，这个 200 就地可改，不必去设置页找。
-        // 放在列表**之前**而不是之后：它是这个区块的容量设置，读了标题就会想知道它在哪；
-        // 放到几十条记录下面，等于让用户先翻完才看见。
-        // 记录为空 / 读取失败时也照常渲染 —— 容量参数与「当前有几条」无关。
-        e('div', { className: 'soul-history-retention' },
-          e('label', { htmlFor: 'soul-historyMaxEntries' }, t('history.maxEntries')),
-          e(SoulSelect, {
-            id: 'soul-historyMaxEntries',
-            value: String(savedRetention),
-            disabled: retentionPending,
-            options: HISTORY_MAX_ENTRIES_OPTIONS.map((count) => ({
-              value: String(count),
-              label: count === HISTORY_MAX_ENTRIES_DEFAULT
-                ? t('history.maxEntriesDefault', { count: String(count) })
-                : t('history.maxEntriesOption', { count: String(count) })
-            })),
-            onChange: (next) => { void changeRetention(Number(next)) }
-          }),
-          e(SoulHint, { text: t('history.maxEntriesHint') })
+          e('span', { className: 'soul-detail-history-count' }, historySummary),
+          // 容量与清空都是区块级运维动作，收在标题行右侧成一组，省下一整行纵向空间。
+          // 保留条数在空态 / 读取失败时也照常渲染（与「当前有几条」无关）；
+          // 清空只在实际有记录时出现（没有记录可清，且它是不可逆动作）。
+          e('div', { className: 'soul-detail-history-tools' },
+            e('div', { className: 'soul-history-retention' },
+              e('label', { htmlFor: 'soul-historyMaxEntries' }, t('history.maxEntries')),
+              e(SoulSelect, {
+                id: 'soul-historyMaxEntries',
+                value: String(savedRetention),
+                disabled: retentionPending,
+                options: HISTORY_MAX_ENTRIES_OPTIONS.map((count) => ({
+                  value: String(count),
+                  label: count === HISTORY_MAX_ENTRIES_DEFAULT
+                    ? t('history.maxEntriesDefault', { count: String(count) })
+                    : t('history.maxEntriesOption', { count: String(count) })
+                })),
+                onChange: (next) => { void changeRetention(Number(next)) }
+              }),
+              e(SoulHint, { text: t('history.maxEntriesHint') })
+            ),
+            // 清空是**不可逆**的（记录里有昵称、职业、自述、自定义指令的原文），
+            // 所以它是这一组唯一的危险色按钮，且同样要过二次确认。
+            history !== null && history.length > 0 && e('div', { className: 'soul-history-head' },
+              e('button', {
+                type: 'button',
+                className: `soul-history-clear${pendingClear ? ' soul-history-clear-armed' : ''}`,
+                onClick: handleClearHistory
+              }, t(pendingClear ? 'history.clearArmed' : 'history.clear'))
+            )
+          )
         ),
         // 结果提示：成功绿字 / 失败红字，与设置页同一套形态（宿主 savedNotice 语义）
         (notice || errorNotice) && (errorNotice
@@ -6728,16 +7091,6 @@ window.__ModuleLoader__.load({
             : (history.length === 0
               ? e('div', { className: 'soul-status' }, t('history.empty'))
               : e(Fragment, null,
-                // 清空是**不可逆**的（记录里有昵称、职业、自述、自定义指令的原文），
-                // 所以它是这一组唯一的危险色按钮，且同样要过二次确认。
-                e('div', { className: 'soul-history-head' },
-                  e('button', {
-                    type: 'button',
-                    className: `soul-history-clear${pendingClear ? ' soul-history-clear-armed' : ''}`,
-                    onClick: handleClearHistory
-                  }, t(pendingClear ? 'history.clearArmed' : 'history.clear'))
-                ),
-
                 // 记录可能不完整（末尾被截断 / 文件过大只读了一段 / 有坏行）——
                 // 这是「看到的不是全部」，不是失败。
                 historyWarning && e('div', { className: 'soul-status soul-history-warning' },
@@ -6747,68 +7100,69 @@ window.__ModuleLoader__.load({
                   ...pageEntries.map((entry) => {
                     const isOpen = expandedEntry === entry.id
                     const events = historyPersonaEvents(entry)
-                    const rows = historyFieldRows(entry)
                     const arming = pendingUndo === entry.id
                     return e('li', {
                       key: entry.id,
-                      className: 'soul-history-item',
+                      className: `soul-history-item${isOpen ? ' soul-history-item-active' : ''}`,
                       'data-source': String(entry.source)
                     },
-                      e('div', { className: 'soul-history-item-head' },
-                        // 整行主体是一个按钮（展开/收起），操作按钮放在它**外面** ——
-                        // 按钮里套按钮既非法又会让点「撤销」连带展开。
+                      e('div', { className: 'soul-history-axis', 'aria-hidden': 'true' },
+                        e('span', { className: 'soul-history-dot' })
+                      ),
+                      // 整张卡是一个展开按钮；操作按钮放在它**外面** ——
+                      // 按钮里套按钮既非法又会让点「撤销」连带展开。
+                      e('button', {
+                        type: 'button',
+                        className: 'soul-history-item-main',
+                        'aria-expanded': isOpen,
+                        onClick: () => setExpandedEntry(isOpen ? null : entry.id)
+                      },
+                        e('span', { className: 'soul-history-time' }, historyTimeText(entry.at)),
+                        e('span', { className: 'soul-history-source' }, historySourceText(entry)),
+                        e('span', { className: 'soul-history-fields' }, historyRowText(entry))
+                      ),
+                      e('div', { className: 'soul-history-item-actions' },
+                        // 撤销用次要色：它可逆；真正不可逆的是清空，危险色留给它。
                         e('button', {
                           type: 'button',
-                          className: 'soul-history-item-main',
-                          'aria-expanded': isOpen,
-                          onClick: () => setExpandedEntry(isOpen ? null : entry.id)
-                        },
-                          e('span', { className: 'soul-history-time' }, historyTimeText(entry.at)),
-                          e('span', { className: 'soul-history-source' }, historySourceText(entry.source)),
-                          e('span', { className: 'soul-history-fields' }, historyRowText(entry))
-                        ),
-                        e('div', { className: 'soul-history-item-actions' },
-                          // 撤销用次要色：它可逆；真正不可逆的是清空，危险色留给它。
-                          e('button', {
-                            type: 'button',
-                            className: `soul-history-action${arming ? ' soul-history-action-armed' : ''}`,
-                            onClick: () => handleUndo(entry.id)
-                          }, t(arming ? 'history.restoreArmed' : 'history.restore')),
-                          // 只有「删过预设」的记录才给恢复入口 —— 其余记录点它无事可做。
-                          events.removed.length > 0 && e('button', {
-                            type: 'button',
-                            className: 'soul-history-action',
-                            onClick: () => handleRestorePreset(entry.id)
-                          }, t('history.restorePreset'))
-                        )
-                      ),
-
-                      isOpen && e('div', { className: 'soul-history-detail' },
-                        rows.length > 0 && e('div', { className: 'soul-history-diff' },
-                          // 「展开即全文」：原值/新值不再压成单行省略 —— 自定义指令几百字时，
-                          // 一行省略号等于没给。每行竖排：字段名 + 原值块 + 新值块，长文本换行铺开。
-                          ...rows.map((row) => e('div', { key: row.key, className: 'soul-history-diff-row' },
-                            e('span', { className: 'soul-history-diff-field' }, row.label),
-                            row.from !== '' && e('div', { className: 'soul-history-diff-cell' },
-                              e('span', { className: 'soul-history-diff-tag' }, t('history.field.from')),
-                              e('div', { className: 'soul-history-diff-value' }, row.from)
-                            ),
-                            e('div', { className: 'soul-history-diff-cell' },
-                              e('span', { className: 'soul-history-diff-tag' }, t('history.field.to')),
-                              e('div', { className: 'soul-history-diff-value' }, row.to)
-                            )
-                          ))
-                        ),
-                        events.added.length > 0 && e('div', { className: 'soul-history-diff-persona' },
-                          t('history.personasAdded', { names: events.added.join(t('common.listSep')) })),
-                        events.updated.length > 0 && e('div', { className: 'soul-history-diff-persona' },
-                          t('history.personasUpdated', { names: events.updated.join(t('common.listSep')) })),
-                        events.removed.length > 0 && e('div', { className: 'soul-history-diff-persona' },
-                          t('history.personasRemoved', { names: events.removed.join(t('common.listSep')) }))
+                          className: `soul-history-action${arming ? ' soul-history-action-armed' : ''}`,
+                          onClick: () => handleUndo(entry.id)
+                        }, t(arming ? 'history.restoreArmed' : 'history.restore')),
+                        // 只有「删过预设」的记录才给恢复入口 —— 其余记录点它无事可做。
+                        events.removed.length > 0 && e('button', {
+                          type: 'button',
+                          className: 'soul-history-action',
+                          onClick: () => handleRestorePreset(entry.id)
+                        }, t('history.restorePreset'))
                       )
                     )
                   })
                 ),
+
+                // 选中节点的明细铺在横轴下方、独占整行宽度：长文本不必在窄卡片里横滚。
+                (() => {
+                  const active = pageEntries.find((entry) => entry.id === expandedEntry)
+                  if (!active) return null
+                  const rows = [...historyFieldRows(active), ...historyEventRows(active)]
+                  return e('div', { className: 'soul-history-detail' },
+                    rows.length > 0 && e('div', { className: 'soul-history-diff' },
+                      // 「展开即全文」：原值/新值不再压成单行省略 —— 自定义指令几百字时，
+                      // 一行省略号等于没给。每行竖排：字段名 + 原值块 + 新值块，长文本换行铺开。
+                      // 事件行只提供已知的那一侧（如新增只给新值、覆盖只给旧内容），不编造另一侧。
+                      ...rows.map((row) => e('div', { key: row.key, className: 'soul-history-diff-row' },
+                        e('span', { className: 'soul-history-diff-field' }, row.label),
+                        row.from !== undefined && e('div', { className: 'soul-history-diff-cell', 'data-side': 'from' },
+                          e('span', { className: 'soul-history-diff-tag' }, t('history.field.from')),
+                          e('div', { className: 'soul-history-diff-value' }, row.from)
+                        ),
+                        row.to !== undefined && e('div', { className: 'soul-history-diff-cell', 'data-side': 'to' },
+                          e('span', { className: 'soul-history-diff-tag' }, t('history.field.to')),
+                          e('div', { className: 'soul-history-diff-value' }, row.to)
+                        )
+                      ))
+                    )
+                  )
+                })(),
 
                 // 分页器（0.9.0-ai）：只在多于一页时出现。
                 // 按钮直接用宿主 ui.Button，与工作区绑定按钮同一套外观（不覆盖底色/文字）。
@@ -7310,7 +7664,7 @@ window.__ModuleLoader__.load({
     // 会话覆盖可提交的字段白名单（与服务端 lib/session-scope.mjs 的
     // SESSION_OVERRIDE_FIELDS 逐项一致）。客户端这份只用于「从预设里挑字段」，
     // 真正的校验在服务端 —— 客户端过滤只是少发几个必然被丢弃的键。
-    const SESSION_OVERRIDE_KEYS = ['style', 'headingLists', 'emoji', 'tables', 'replyLength', 'language', 'customInstructions']
+    const SESSION_OVERRIDE_KEYS = ['style', 'headingLists', 'emoji', 'tables', 'warmth', 'enthusiasm', 'replyLength', 'language', 'customInstructions']
 
     // -------------------------------------------------------------------------
     // 卡牌文案（模块级）—— 设置页、会话 tab、工作区卡片共用同一套措辞
@@ -7334,9 +7688,9 @@ window.__ModuleLoader__.load({
 
     // —— 卡背（详情面）的三样辅助，模块级 ——
     //
-    // 列出「一个人设完整的六个维度」。顺序与设置页表单一致（风格 → 标题列表 →
-    // 表情 → 表格 → 回复长度 → 语言），这样卡背读起来与设置页对得上。
-    const PERSONA_DIM_KEYS = ['style', 'headingLists', 'emoji', 'tables', 'replyLength', 'language']
+    // 列出「一个人设完整的八个维度」。顺序与设置页表单一致（风格 → 标题列表 →
+    // 表情 → 表格 → 亲切程度 → 热情程度 → 回复长度 → 语言），这样卡背读起来与设置页对得上。
+    const PERSONA_DIM_KEYS = ['style', 'headingLists', 'emoji', 'tables', 'warmth', 'enthusiasm', 'replyLength', 'language']
 
     // 单个维度的「值」文案。刻意**不把与默认相同的项留空**：设置页里 trait 的默认值
     // 就是 'default'，而卡背要回答的是「这个人设改了什么」—— 统一标成「默认」比留空
@@ -7499,11 +7853,17 @@ window.__ModuleLoader__.load({
           const title = ws.title || ws.path
           const armed = pendingUnbind === ws.workspaceId
           const isPicking = picking === ws.workspaceId
+          // 只给「已绑定且预设仍有效」的卡片铺插画；未绑定或引用已失效的保持透明底
+          const hasArt = ws.bound && typeof ws.persona === 'string' && ws.persona !== '' && !ws.invalidPersona
           return e('div', {
             key: ws.workspaceId,
             className: ws.bound ? 'soul-ws-card soul-ws-card-bound' : 'soul-ws-card',
-            'data-bound': ws.bound ? 'true' : 'false'
+            'data-bound': ws.bound ? 'true' : 'false',
+            'data-art': hasArt ? 'true' : 'false'
           },
+            hasArt && e('div', { className: 'soul-ws-card-art', 'aria-hidden': 'true' },
+              e(PersonaArt, { name: ws.persona, className: 'soul-ws-card-art-img' })
+            ),
             e('div', { className: 'soul-ws-main' },
               e('div', { className: 'soul-ws-title' }, title),
               e('code', { className: 'soul-ws-path', title: ws.path }, ws.path),
@@ -9106,7 +9466,7 @@ window.__ModuleLoader__.load({
           const personas = s.personas ? Object.keys(s.personas).sort().join(',') : ''
           const bound = s.bindings ? Object.keys(s.bindings).sort().join(',') : ''
           // store 把配置字段**平铺在根上**（没有嵌套的 config）
-          const shape = [s.style, s.headingLists, s.emoji, s.tables, s.replyLength, s.language]
+          const shape = [s.style, s.headingLists, s.emoji, s.tables, s.warmth, s.enthusiasm, s.replyLength, s.language]
             .map((v) => String(v))
             .join('|')
           return personas + '#' + bound + '#' + shape
@@ -10209,7 +10569,7 @@ window.__ModuleLoader__.load({
       // 渲染器按槽位 locale 命名空间注入 t（随语言切换更新）；缺失时回退中文
       const t = typeof props.t === 'function' ? props.t : FALLBACK_T
       const state = useSoulController((state) => state)
-      const { enabled, nickname, occupation, bio, style, headingLists, emoji, tables, replyLength, language, customInstructions, requireToolConfirmation, quoteAsContext, showOverviewInSidebar, showQuickToggle, subagentInheritPersona, subagentPersona, trailEnabled, runIndicatorEnabled, runIndicatorShape, trailColor, trailSpeed, trailWidth, historyMaxEntries, personas, activePersona, personasError, history, historyWarning, historyMax, historyError, saving, error, bindings, bindingsMax, bindingsWarning, bindingsError, bindingsInvalid, bindingsDropped, bindingsSessions } = state
+      const { enabled, nickname, occupation, bio, style, headingLists, emoji, tables, warmth, enthusiasm, replyLength, language, customInstructions, requireToolConfirmation, quoteAsContext, showOverviewInSidebar, showQuickToggle, subagentInheritPersona, subagentPersona, trailEnabled, runIndicatorEnabled, runIndicatorShape, trailColor, trailSpeed, trailWidth, historyMaxEntries, personas, activePersona, personasError, history, historyWarning, historyMax, historyError, saving, error, bindings, bindingsMax, bindingsWarning, bindingsError, bindingsInvalid, bindingsDropped, bindingsSessions } = state
 
       // t26: отображаемые имена/инструкции встроенных пресетов при ru-UI.
       // Объявлено в самом начале: сводки группы и тосты выше по коду уже используют
@@ -10232,6 +10592,8 @@ window.__ModuleLoader__.load({
       const [localHeadingLists, setLocalHeadingLists] = React.useState(headingLists)
       const [localEmoji, setLocalEmoji] = React.useState(emoji)
       const [localTables, setLocalTables] = React.useState(tables)
+      const [localWarmth, setLocalWarmth] = React.useState(warmth)
+      const [localEnthusiasm, setLocalEnthusiasm] = React.useState(enthusiasm)
       const [localReplyLength, setLocalReplyLength] = React.useState(replyLength)
       const [localInstructions, setLocalInstructions] = React.useState(customInstructions)
       // trailColor 是 IMMEDIATE 里唯一保留本地值的字段：十六进制框要允许非法中间态
@@ -10256,6 +10618,11 @@ window.__ModuleLoader__.load({
       const [artPromptFull, setArtPromptFull] = React.useState(null)
       // 弹层里的插画错误。不能只走 showError：那个提示在页面底部，被弹层盖住。
       const [artError, setArtError] = React.useState(null)
+      // 预设包导出/导入的就地状态：提示显示在按钮旁边，不走页面底部全局提示（折叠区里看不到）。
+      const [transferPending, setTransferPending] = React.useState(false)
+      const [transferNotice, setTransferNotice] = React.useState(null)
+      const [transferError, setTransferError] = React.useState(null)
+      const importFileRef = React.useRef(null)
       // 「存为预设」的命名弹层是否打开。
       //
       // 方案 A：把「保存当前为预设」从预设列表里**移出来**，做成「保存设置」旁的同级动作，
@@ -10381,8 +10748,8 @@ window.__ModuleLoader__.load({
       // 回填范围 = 草稿字段 + trailColor（IMMEDIATE 里唯一有本地值的）。
       // 其余即时字段不在这里：它们直接读 store，写了就生效，没有「本地值等回填」这回事。
       const formKeys = [...FORM_FIELD_KEYS, 'trailColor']
-      const localValues = { nickname: localNickname, occupation: localOccupation, bio: localBio, style: localStyle, headingLists: localHeadingLists, emoji: localEmoji, tables: localTables, replyLength: localReplyLength, customInstructions: localInstructions, trailColor: localTrailColor }
-      const serverValues = { nickname: nickname || '', occupation: occupation || '', bio: bio || '', style, headingLists, emoji, tables, replyLength, language: language || 'zh', customInstructions, trailColor: trailColor || TRAIL_COLOR_FALLBACK }
+      const localValues = { nickname: localNickname, occupation: localOccupation, bio: localBio, style: localStyle, headingLists: localHeadingLists, emoji: localEmoji, tables: localTables, warmth: localWarmth, enthusiasm: localEnthusiasm, replyLength: localReplyLength, customInstructions: localInstructions, trailColor: localTrailColor }
+      const serverValues = { nickname: nickname || '', occupation: occupation || '', bio: bio || '', style, headingLists, emoji, tables, warmth, enthusiasm, replyLength, language: language || 'zh', customInstructions, trailColor: trailColor || TRAIL_COLOR_FALLBACK }
       const lastSyncRef = React.useRef(null)
       // 判断某字段是否被用户动过：与「上次同步的快照」比。没有快照（首帧）时
       // 一律视为未动过 —— 首帧本地值本来就来自 store，无从谈起「编辑过」。
@@ -10410,6 +10777,8 @@ window.__ModuleLoader__.load({
         setLocalHeadingLists(next.headingLists)
         setLocalEmoji(next.emoji)
         setLocalTables(next.tables)
+        setLocalWarmth(next.warmth)
+        setLocalEnthusiasm(next.enthusiasm)
         setLocalReplyLength(next.replyLength)
         setLocalInstructions(next.customInstructions)
         setLocalTrailColor(next.trailColor)
@@ -10418,7 +10787,7 @@ window.__ModuleLoader__.load({
         // 依赖表必须覆盖 formKeys 的每一个 store 来源 —— 原先 `showQuickToggle` 在
         // formKeys 里却不在依赖里，它变了本组件永不回填（因为那时它是草稿字段）。
         // 现在它不进 formKeys，但这条约束要留给下一个加字段的人。
-      }, [nickname, occupation, bio, style, headingLists, emoji, tables, replyLength, language, customInstructions, trailColor])
+      }, [nickname, occupation, bio, style, headingLists, emoji, tables, warmth, enthusiasm, replyLength, language, customInstructions, trailColor])
 
       // toast 的消失交给宿主 Toast 组件自己（holdMs 后淡出并回调 onDone）。
       // 此前这里有个 2s 定时器 + 自绘 CSS 动画，两者时长必须手工对齐，
@@ -10433,8 +10802,8 @@ window.__ModuleLoader__.load({
       const sameValue = (a, b) => (typeof a === 'string' && typeof b === 'string'
         ? a.trim() === b.trim()
         : a === b)
-      const savedMap = { enabled, nickname, occupation, bio, style, headingLists, emoji, tables, replyLength, language, customInstructions }
-      const localMap = { nickname: localNickname, occupation: localOccupation, bio: localBio, style: localStyle, headingLists: localHeadingLists, emoji: localEmoji, tables: localTables, replyLength: localReplyLength, customInstructions: localInstructions }
+      const savedMap = { enabled, nickname, occupation, bio, style, headingLists, emoji, tables, warmth, enthusiasm, replyLength, language, customInstructions }
+      const localMap = { nickname: localNickname, occupation: localOccupation, bio: localBio, style: localStyle, headingLists: localHeadingLists, emoji: localEmoji, tables: localTables, warmth: localWarmth, enthusiasm: localEnthusiasm, replyLength: localReplyLength, customInstructions: localInstructions }
       // **分区 dirty**：哪一区还没存，就在哪一区的标题和按钮上各说各话。
       // 底部那个全局按钮删掉之后，只看一个全局 dirty 已经不够用了。
       const dirtyAbout = ABOUT_FIELD_KEYS.some((key) => !sameValue(savedMap[key], localMap[key]))
@@ -10629,7 +10998,7 @@ window.__ModuleLoader__.load({
       // 即时字段不在这里：它们没有草稿，屏幕上的值一直等于 store，无所谓回退。
       // （原先这里列着 19 个 setter，两份副本还各自漂移过 —— 现在只有一处。）
       const revertDraftToSaved = (from = null) => {
-        const src = from || { nickname, occupation, bio, style, headingLists, emoji, tables, replyLength, language, customInstructions, trailColor }
+        const src = from || { nickname, occupation, bio, style, headingLists, emoji, tables, warmth, enthusiasm, replyLength, language, customInstructions, trailColor }
         lastSyncRef.current = null
         setLocalNickname(src.nickname || '')
         setLocalOccupation(src.occupation || '')
@@ -10638,6 +11007,8 @@ window.__ModuleLoader__.load({
         setLocalHeadingLists(src.headingLists || 'default')
         setLocalEmoji(src.emoji || 'default')
         setLocalTables(src.tables || 'default')
+        setLocalWarmth(src.warmth || 'default')
+        setLocalEnthusiasm(src.enthusiasm || 'default')
         setLocalReplyLength(src.replyLength || 'normal')
         setLocalInstructions(src.customInstructions || '')
         setLocalTrailColor(src.trailColor || TRAIL_COLOR_FALLBACK)
@@ -10831,6 +11202,62 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const handleExportPersonas = async () => {
+        if (transferPending) return
+        setTransferPending(true)
+        setTransferError(null)
+        setTransferNotice(null)
+        try {
+          const pack = await controller.exportPersonaPack()
+          const count = Object.keys(pack.personas).length
+          const blob = new Blob([JSON.stringify(pack, null, 2)], { type: 'application/json' })
+          const url = URL.createObjectURL(blob)
+          try {
+            const anchor = document.createElement('a')
+            anchor.href = url
+            anchor.download = `dsh-soul-presets-${new Date().toISOString().slice(0, 10)}.json`
+            if (document.body && typeof document.body.appendChild === 'function') document.body.appendChild(anchor)
+            if (typeof anchor.click === 'function') anchor.click()
+            if (typeof anchor.remove === 'function') anchor.remove()
+          } finally {
+            URL.revokeObjectURL(url)
+          }
+          setTransferNotice(t('transfer.exported', { count: String(count) }))
+        } catch (err) {
+          setTransferError(t('transfer.failed', { reason: messageOf(err) }))
+        } finally {
+          setTransferPending(false)
+        }
+      }
+
+      const handleImportPersonaFile = async (ev) => {
+        const input = ev && ev.target
+        const file = input && input.files ? input.files[0] : null
+        // 先清空 input 值：连续选同一个文件时浏览器也会再次触发 change。
+        if (input) input.value = ''
+        if (!file || transferPending) return
+        setTransferPending(true)
+        setTransferError(null)
+        setTransferNotice(null)
+        try {
+          const pack = JSON.parse(await file.text())
+          const payload = await controller.importPersonaPack(pack)
+          const added = Array.isArray(payload.added) ? payload.added.length : 0
+          const skipped =
+            (Array.isArray(payload.conflicts) ? payload.conflicts.length : 0) +
+            (Array.isArray(payload.unchanged) ? payload.unchanged.length : 0)
+          setTransferNotice(t('transfer.imported', { added: String(added), skipped: String(skipped) }))
+          // 同步刷一下变更记录缓存：详情页若已挂载，能立刻看到这次 import 事件。
+          if (typeof controller.loadHistory === 'function') {
+            try { await controller.loadHistory() } catch {}
+          }
+        } catch (err) {
+          setTransferError(t('transfer.failed', { reason: messageOf(err) }))
+        } finally {
+          setTransferPending(false)
+        }
+      }
+
       const handleSavePersona = async () => {
         const name = personaName.trim()
         if (!name) return
@@ -10984,6 +11411,8 @@ window.__ModuleLoader__.load({
       const headingListsOptions = TRAIT_VALUES.map((value) => ({ value, label: t(`trait.headingLists.${value}`) }))
       const emojiOptions = TRAIT_VALUES.map((value) => ({ value, label: t(`trait.emoji.${value}`) }))
       const tablesOptions = TRAIT_VALUES.map((value) => ({ value, label: t(`trait.tables.${value}`) }))
+      const warmthOptions = TRAIT_VALUES.map((value) => ({ value, label: t(`trait.warmth.${value}`) }))
+      const enthusiasmOptions = TRAIT_VALUES.map((value) => ({ value, label: t(`trait.enthusiasm.${value}`) }))
       const replyLengthOptions = REPLY_LENGTH_VALUES.map((value) => ({ value, label: t(`trait.replyLength.${value}`) }))
       // 内置预设排在前面（沿用宿主返回的定义顺序，便于发现），用户预设紧随其后。
       // Array.prototype.sort 自 ES2019 起保证稳定，同类项因此维持原有插入顺序。
@@ -11206,6 +11635,30 @@ window.__ModuleLoader__.load({
                 value: localTables,
                 options: tablesOptions,
                 onChange: (next) => setLocalTables(next)
+              })
+            ),
+            e('div', { className: 'soul-field soul-field-row' },
+              e('label', { htmlFor: 'soul-warmth' },
+                t('field.warmth'),
+                e('span', { className: 'soul-field-row-desc' }, t('hint.warmth'))
+              ),
+              e(SoulSelect, {
+                id: 'soul-warmth',
+                value: localWarmth,
+                options: warmthOptions,
+                onChange: (next) => setLocalWarmth(next)
+              })
+            ),
+            e('div', { className: 'soul-field soul-field-row' },
+              e('label', { htmlFor: 'soul-enthusiasm' },
+                t('field.enthusiasm'),
+                e('span', { className: 'soul-field-row-desc' }, t('hint.enthusiasm'))
+              ),
+              e(SoulSelect, {
+                id: 'soul-enthusiasm',
+                value: localEnthusiasm,
+                options: enthusiasmOptions,
+                onChange: (next) => setLocalEnthusiasm(next)
               })
             ),
             e('div', { className: 'soul-field soul-field-row' },
@@ -11943,26 +12396,60 @@ window.__ModuleLoader__.load({
 
         // ——「高级选项」（放在提示词预览之后）——
         //
-        // 这一格里只有一个动作：重置默认。它单独成组有三个理由：
+        // 这一格放低频的运维动作：重置默认，以及预设包导入/导出。重置单独成组的理由是：
         //   ① 破坏性与其它字段不同档 —— 别处是「改一格」，这里是「十几个字段一起回默认」；
         //   ② 原先它和「保存设置」并排摆在底部顺手的位置，而**删除预设**反而有二次确认，
         //      破坏性更大的动作确认更轻，这个倒挂没有道理；
         //   ③ 它不属于任何内容分区（关于你 / 特质 / 交互），留在页尾就是一条孤零零的红按钮。
         // 位置选在预览之后：那是用户读完成本才会往下走的地方，也是「我想知道现在到底生效了什么」
         // 与「我想推倒重来」天然相邻的位置。
+        // 预设包迁移同属低频运维入口，收在这里默认折叠即可（不再单独套一层子折叠）；
+        // 组摘要同时点出两项，避免只写「重置默认」让人以为里面只有重置。
         enabled && e(SoulAccordion, {
           id: 'soul-advanced',
           title: t('group.advanced'),
-          summary: t('button.reset'),
+          summary: `${t('button.reset')} · ${t('transfer.title')}`,
           open: openSection === 'advanced',
           onToggle: toggleSection('advanced')
         },
           e('div', { className: 'soul-field-note' }, t('hint.reset')),
           e('div', { className: 'soul-section-actions' },
             e(ui.Button, {
+              variant: 'outline',
+              className: 'soul-button-danger',
               onClick: () => setShowResetConfirm(true),
               disabled: saving
             }, t('button.reset'))
+          ),
+          // 预设包导入导出：按钮行与说明排版直接复用设置页分区保存区的规格（与特质区一致，
+          // 按钮在上、说明在下）；按钮统一用宿主 ui.Button 默认尺寸（md 36px，不传 size）
+          // + variant: 'outline'，与本区「重置默认」及「存为预设 / 更新到预设」同高同规格。
+          e('div', { 'data-soul-transfer': 'true' },
+            e('div', { className: 'soul-section-actions' },
+              e(ui.Button, {
+                variant: 'outline',
+                disabled: transferPending,
+                onClick: () => void handleExportPersonas()
+              }, t('transfer.export')),
+              e(ui.Button, {
+                variant: 'outline',
+                disabled: transferPending,
+                onClick: () => { if (importFileRef.current) importFileRef.current.click() }
+              }, t('transfer.import')),
+              e('input', {
+                ref: importFileRef,
+                type: 'file',
+                accept: 'application/json,.json',
+                style: { display: 'none' },
+                onChange: (ev) => void handleImportPersonaFile(ev)
+              })
+            ),
+            e('div', { className: 'soul-field-note', style: { marginTop: '8px', marginBottom: 0 } }, t('transfer.hint')),
+            transferError
+              ? e('p', { className: 'soul-error-notice', role: 'alert', style: { marginTop: '8px' } }, transferError)
+              : (transferNotice
+                ? e('p', { className: 'soul-saved-notice', role: 'status', 'aria-live': 'polite', style: { marginTop: '8px' } }, transferNotice)
+                : null)
           )
         ),
 
@@ -12143,7 +12630,8 @@ ${t('personas.saveExcludes')}`
                 onClick: () => setShowResetConfirm(false)
               }, t('button.cancel')),
               e(ui.Button, {
-                variant: 'primary',
+                variant: 'outline',
+                className: 'soul-button-danger',
                 disabled: saving,
                 onClick: () => { setShowResetConfirm(false); void handleReset() }
               }, t('reset.confirmButton'))

@@ -1,18 +1,18 @@
 # dsh-soul Release Notes
 
-`dsh-soul` 为 DeepSeek Harness（DSH）提供「个性化设置」能力：通过 Web 设置页或斜杠命令配置「关于你」（昵称、职业、介绍）、回复风格和语调、特质（标题和列表 / 表情符号 / 表格）、回复长度偏好、输出语言与自定义指令，配置实时编译为 system prompt，**下一次请求即生效**（section 每次装配重算 + 活动会话主动注入，双通道兜底）。
+`dsh-soul` 为 DeepSeek Harness（DSH）提供「个性化设置」能力：通过 Web 设置页或斜杠命令配置「关于你」（昵称、职业、介绍）、回复风格和语调、特质（标题和列表 / 表情符号 / 表格 / 亲切程度 / 热情程度）、回复长度偏好、输出语言与自定义指令，配置实时编译为 system prompt，**下一次请求即生效**（section 每次装配重算 + 活动会话主动注入，双通道兜底）。
 
 ## 功能
 
 **设置页**
-- 启用开关、「关于你」（昵称 / 职业 / 介绍）、「特质」（回复风格和语调 / 标题和列表 / 表情符号 / 表格 / 回复长度）、输出语言、自定义指令
-- 人设预设分组：7 个内置人设（随插件提供、不可删除）+ 保存当前为预设、一键使用（★ 标记当前匹配项）、删除（二次确认）；每行摘要显示风格与「偏离默认值」的维度，便于横向比较
+- 启用开关、「关于你」（昵称 / 职业 / 介绍）、「特质」（回复风格和语调 / 标题和列表 / 表情符号 / 表格 / 亲切程度 / 热情程度 / 回复长度）、输出语言、自定义指令
+- 人设预设分组：7 个内置人设（随插件提供、不可删除）+ 保存当前为预设、一键使用（★ 标记当前匹配项）、删除（二次确认）；每行摘要显示风格与「偏离默认值」的维度，便于横向比较；**导出 / 导入预设包**入口在「高级选项」内（只搬自建预设，合并新增、不覆盖同名、可撤销）
 - 交互与界面分组：`set_persona` 确认模式、输入框快捷开关、引用作为上下文、侧栏人设总览入口（输入框光轨见下行）
 - 输入框光轨：Agent 回复中时输入框边框的流光动效——开关、预设色板 + 取色器 + 十六进制输入、流动速度（慢 / 中 / 快）、光带粗细（细 / 中 / 粗），以及随配置实时联动的效果示例
 - 关键字段带 ⓘ 提示图标；保存 / 重置结果以内联提示展示（成功绿字、失败红字，与宿主模型设置页同款形态），失败时页面内另有错误条
 - 中英双语文案（跟随界面语言）；dirty 检测（无改动禁用保存 + 未保存提示）；保存结果区分「已保存 / 无变化」
 - 提示词预览折叠区（只读）：无未保存编辑时展示「当前生效提示词」；一旦表单有改动，就改为在保存前编译草稿、展示「保存后将生效的提示词」——边改边看（停止输入 400ms 后自动重编译），并在保存 / 重置 / 应用预设后自动刷新；未通过校验的字段会如实列出、且不计入预览，避免「预览悄悄用了旧值」
-- **变更记录**：每次配置改动都留痕（时间 · 来源 · 字段级 `原值 → 新值`），可**撤销**、可**恢复被删的预设**、可**清空**。入口在**插件详情页**（宿主的插件管理 → 已安装插件 → dsh-soul），设置页只在「人设预设」展开区给出指引；保留条数在设置页可调（50 / 100 / 200 / 500，默认 200）。详见下方 v0.8.0 段
+- **变更记录**：每次配置改动都留痕（时间 · 来源 · 字段级 `原值 → 新值` + 预设库与工作区绑定事件明细），导入包有独立「导入预设」徽标，可**撤销**（连同预设库与绑定改动）、可**恢复被删的预设**、可**清空**。入口在**插件详情页**（宿主的插件管理 → 已安装插件 → dsh-soul），设置页只在「人设预设」展开区给出指引；保留条数在详情页该区块内可调（50 / 100 / 200 / 500，默认 200），与「清空记录」并排在「变更记录」标题行右侧；时间线为横向轴 + 圆点，展开明细为「原值 / 新值」卡片行。详见下方 v0.8.0 段
 
 **Soul 人设总览**（侧栏面板，**默认关闭**；设置页「在侧边栏显示人设总览」打开）
 - **默认不占侧栏位置**（Issue #3）：开关关闭时侧栏图标会被真正注销（不是隐藏），位置让给别的插件；`main` 面板常驻，设置页的「打开人设总览」按钮任何时候都能进
@@ -50,7 +50,7 @@
 **配置与集成**
 - 持久化：`$DSH_HOME/soul-config.json`（用户预设存于同文件 `personas` 字段；内置人设只在代码 `lib/personas.mjs` 里，不落盘，因此升级时自动更新、也无法被删除或篡改）
 - 服务：`soulConfig`（`getConfig` / `updateConfig` / `getSystemPrompt` / `resetConfig`）
-- HTTP API：`/api/soul/config`（GET/POST）、`/api/soul/prompt`（已生效提示词）、`/api/soul/prompt/preview`（POST 草稿，不落盘、不影响生效提示词）、`/api/soul/config/reset`、`/api/soul/status`（GET，诊断两条送达通道与配置状态）、`/api/soul/personas`（GET）、`/api/soul/personas/save|use|delete`（POST）
+- HTTP API：`/api/soul/config`（GET/POST）、`/api/soul/prompt`（已生效提示词）、`/api/soul/prompt/preview`（POST 草稿，不落盘、不影响生效提示词）、`/api/soul/config/reset`、`/api/soul/status`（GET，诊断两条送达通道与配置状态）、`/api/soul/personas`（GET）、`/api/soul/personas/save|use|delete`（POST）、`/api/soul/export`（GET，导出预设包）、`/api/soul/import`（POST，导入预设包）
 - 输入校验：字段白名单、类型、长度上限与枚举校验，HTTP 保存 / `/soul` 命令 / `set_persona` 工具 / `soulConfig` 服务共用；非法或超限字段整单拒绝
 - Agent 工具：`set_persona`（需宿主安装 `@deepseek-ai/dsh-tools`；缺失或不兼容时自动跳过，其余功能不受影响；确认模式下返回 `pending` 提议）
 - 插件图标：`package.json` 的 `icon` 指向 `assets/icon.svg`（36×36 viewBox，随 npm 包发布）
@@ -84,6 +84,88 @@ peerDependencies（DSH 在装载插件前校验，**比较对象是 DSH 运行�
 ---
 
 ## 版本历史
+
+### v0.19.0（2026-12-29）
+
+本轮主题是**把「撤销」承诺补齐，并让预设库能换机、能分享**，同时新增两档特质；提示词生效通道不变，新增特质取默认档时编译结果逐字不变。
+
+**工作区绑定与预设库事件纳入审计回滚**
+- `lib/history.mjs` 新增 `workspaces` 事件块（`added / updated / removed`，空事件不写入条目）；
+  与 `personas` 一样**不进 `AUDIT_FIELDS`、不进 `configHash`**（不打破原有链式指纹兼容），
+  `normalizeHistoryEntry` 只在事件非空时保留 `workspaces` 键。旧记录没有该字段，照常解析。
+- `auditCommit` 现在把 `diffWorkspaces(current.workspaces, config.workspaces)` 写进条目：
+  工作区绑定 / 改绑 / 解绑（含 HTTP 保存路由内联的工作区写入）都会在时间线上显示
+  「绑定工作区 / 改绑工作区 / 解绑工作区 …」（八语词条已补齐），不再只显示「涉及 …」。
+- `planRollback` 除了 `before` 字段补丁，还逆序反向重放被撤销区间内的 `workspaces` 与 `personas`
+  事件：撤销一次绑定能还原绑定、撤销一次导入能撤掉新增的预设，区间外的预设与绑定不动。
+  回滚路由在 `workspaces` 变化时同样触发 `refreshPromptAndInject`（绑定影响工作区装配的人设），
+  纯预设库回滚不误触活动提示词刷新；`unchanged` 也会把仅预设库/绑定回退的情况算作有变更。
+
+**预设包导出 / 导入**
+- 新增 `lib/export-import.mjs`（纯函数）：导出包形如 `{ version: 1, exportedAt, personas }`，
+  **只含自建预设**（内置预设随插件分发，不进包）；剔除 `updatedAt`、非法值与空壳条目，
+  绝不携带 `nickname` / `occupation` / `bio`、活动配置与工作区绑定。
+- 导入整包严格校验（`version === 1`、只允许 `version/exportedAt/personas` 三个顶层键、
+  预设数 ≤100、包体 ≤64 KiB）：直接检查原始 `raw.personas`，不先过 `normalizePersonas`
+  （避免坏条目/夹带的未知字段被静默剥掉后「导一半报成功」）；预设名须原样合法（含无首尾空格、
+  非内置重名、非保留键），字段只认 `PERSONA_FIELDS` 白名单且枚举/长度合法、至少一项非空。
+  任一处不合法返回字段级 `errors` 并整单拒绝（400），不动磁盘配置。
+- 合并语义：只新增、不覆盖同名；同名按内容区分 `unchanged`（幂等跳过）与 `conflicts`（保留用户现值），
+  不改活动配置与「关于你」。
+- 路由：`GET /api/soul/export` 直接返回纯包（下载即可再导入）；`POST /api/soul/import`
+  走 `readJsonBody`（自带 `application/json` Content-Type 与 `Sec-Fetch-Site` 的 CSRF 防线）
+  与唯一写漏斗 `commitConfig`（`action: 'import'` 已加入 `HISTORY_ACTIONS`）。
+  响应直接带回合并后的预设库与新增/冲突/未变清单。
+- 客户端：导入/导出收在设置页「高级选项」折叠区（默认收起，页首不出现；组摘要为
+  「重置默认 · 预设包迁移」），打开一次即可看到控件，不套第二层子折叠。排版复用该分区的
+  `.soul-section-actions` 按钮行与 `.soul-field-note` 说明；两个动作按钮用宿主 `ui.Button`
+  默认尺寸（`variant: 'outline'`，不传 `size`，即 md 36px，与「存为预设 / 更新到预设」同规格），不用自绘按钮。
+  同时把「重置默认」入口按钮及其确认弹窗的「确认重置」都改为危险级别按钮：宿主 `ui.Button` 没有
+  `danger` 变体，照抄宿主设置-模型页的删除确认写法（`variant="outline"` + `soul-button-danger` 覆盖
+  `--dsh-button-outline-color` 为 `state-error-primary`、文字红、hover `interactive-bg-hover-danger`），
+  替换掉原先误用的 `variant: 'primary'` 实心确认钮。结果提示用与设置页一致的
+  `<p class="soul-saved-notice">`（带 `aria-live="polite"`）/ `<p class="soul-error-notice">`。
+  导出经 `Blob` 下载 `dsh-soul-presets-<日期>.json`；导入隐藏 file input 选 JSON 文件，导入后回填预设库
+  store 并刷新历史缓存。八语词典各新增 7 个 `transfer.*` 键 + 3 个 `history.workspaces*` 键，
+  并同步修正 `history.footer` 文案（原先写着「不影响人设预设库」，已不再成立）。
+
+**时间线详情补明细与导入来源徽标**
+- 时间线改为**横向轴 + 圆点**：一页 20 个节点沿水平轴排开（最新在左），节点卡纵向显示时间、来源徽标、
+  事件摘要与撤销按钮；点节点在横轴下方全宽展开明细，选中节点高亮。原先「时间 + 徽标 + 涉及字段」挤成
+  一行纯文字，读不出相邻改动的前后顺序。
+- 展开明细也由纯文字堆叠改为**卡片行**：每行字段名跨整行，「原值 / 新值」两列对照（窄容器自动折回一列，
+  长文本仍换行全文铺开），原值块叠浅灰底、新值块加品牌色左竖条与标签色，用 `data-side` 区分，
+  只有一侧的事件行也能正确着色。
+- 折叠行摘要原先只说「改绑工作区 ws-x / 删除预设 X」，展开后却只剩普通字段的差分，点「撤销」前
+  无法核对具体改了什么。现在预设与工作区事件也铺成同款结构化 `原值 / 新值` 行：工作区改绑会逐字段列出
+  `绑定预设：A → 绑定预设：B` 与覆盖内容，删除/覆盖预设会给出被删或被覆盖前的预设内容摘要
+  （新增与覆盖事件只渲染已知的那一侧，不编造未记录的新值）。
+- 导入记录（`source: 'web', action: 'import'`）在时间线上显示独立「导入预设」徽标，与手动网页保存分开；
+  按 `action` 判定，历史老记录同样生效，不改 `HISTORY_SOURCES` 契约。
+- 八语词典新增 `history.source.import` 与 `history.field.personaRef`（连同下方新增特质的词条，共 464 键，键集与占位符全对齐）。
+
+**工作区人设卡片网格与插画背景**
+- 插件详情页「工作区人设」由竖排整行列表改为自适应网格（宽屏一行多张，节省纵向空间）；
+  卡片默认无背景色，已绑定且预设引用有效时以该预设的插画铺满卡片作背景，叠浅色磨砂遮罩
+  保证标题、路径与按钮仍按宿主配色清晰可读。
+- 插画复用 `PersonaArt`（fetch → blob URL 通道，避免桌面版 `<img src>` 直连 401）；
+  未绑定或引用已失效的卡片保持透明底，失效提示照常显示。
+
+**新增特质：亲切程度 / 热情程度**
+- 新增 `warmth`（亲切程度）与 `enthusiasm`（热情程度）两档特质，共用 `TRAIT_VALUES` 三档：`more`（更友好、更亲近 / 更加活力充沛）、`default`（默认）、`less`（更专业、事实性更强 / 更加冷静沉着）。
+- 全链路齐备：`DEFAULT_CONFIG` / `PERSONA_FIELDS` / `migrateConfig` / `sanitizeConfig`、设置页「特质」分组、提示词编译（八语 `PROMPT_TEXT` 与命令文案）、`/soul set` 与 `/soul show`、`set_persona` / `set_subagent_persona` 工具 schema、会话 / 工作区 / 子代理覆盖白名单、内置预设全量声明（8 维度）、时间线字段标签与枚举值文案。
+- 默认档 `default` 在文案表中没有对应键，与既有特质同理不产生任何提示词文本，现有用户编译结果零变化（P11 真实挂载断言钉住）。
+- 7 个内置人设按各自气质分档，而非一律默认：教学型讲解者、头脑风暴伙伴 `more / more`（亲切鼓励、有感染力）；苏格拉底式提问者、极简主义者、严格代码审阅者 `less / less`（客观克制、冷静）；资深架构师 `less / default`（专业事实性强）；自驱型协作者 `default / default`（实质优先于形式，中性务实）。
+
+**回归与文档**
+- 新增 `scripts/verify-transfer.mjs`（`npm run verify:transfer`，9 项）：纯函数白名单与幂等合并、
+  严格整单拒绝（坏条目/夹带昵称/首尾空格/超上限不被归一化吞掉）、真挂载路由的方法与 CSRF 防线、
+  导出→导入→审计→撤销闭环、同名不覆盖。已接入 `npm run verify` / `verify:strict` 与 `verify-config` 校验链名单。
+- `verify-history`（48 → 49）、`verify-client`（138 → 139，新增 C145 客户端迁移交互；
+  C24 补工作区事件摘要断言）、`verify-e2e-prompt`（152 → 156，G17/G17b/G18 工作区绑定留痕与撤销闭环、P11 新特质编译）、
+  `verify-config` 写路径登记表补 `action: 'import'`。
+- 文档对齐：`README.md` 路线图 `0.16.0` 状态由「规划中」改为「已发布」（并同步功能列表）；
+  `docs/DESIGN-audit-rollback.md` 数据模型 / 回滚语义与 `footer` 文案更新；`DEBUGGING.md` 脚本清单表校准。
 
 ### v0.18.0（2026-12-28）
 
@@ -812,7 +894,7 @@ const [failed, setFailed] = React.useState(false)     // 隐藏那次渲染根�
 | 分组 | 字段 | 生效方式 |
 | --- | --- | --- |
 | 关于你 | `nickname` `occupation` `bio` | 本区末尾「保存关于你」，只提交这三个 |
-| 特质 | `style` `headingLists` `emoji` `tables` `replyLength` `language` `customInstructions` | 本区末尾「保存特质」，并列「存为全局预设…」「更新到全局预设」 |
+| 特质 | `style` `headingLists` `emoji` `tables` `warmth` `enthusiasm` `replyLength` `language` `customInstructions` | 本区末尾「保存特质」，并列「存为全局预设…」「更新到全局预设」 |
 | 交互与界面 | `enabled` `requireToolConfirmation` `showQuickToggle` `quoteAsContext` `showOverviewInSidebar` `trailEnabled` `trailColor` `trailSpeed` `trailWidth` | **没有保存按钮**，onChange 直接落盘 |
 
 - 顶部「启用 Soul 个性化」总开关也归入即时：它此前是草稿字段，用户拨完还得再点一次保存才生效。
