@@ -224,6 +224,9 @@ window.__ModuleLoader__.load({
       // 变更记录（0.8.0）：null = 还没拉过，[] = 拉过且确实没有记录。
       // 两者必须分得开 —— 否则「没有记录」与「还没加载」在界面上是同一种空白。
       history: null,
+      // 变更记录的只读筛选（source / action 各自为 'all' 或枚举值）；放进 store 是为了
+      // 让 2s 轮询带着同一筛选条件重拉，否则每次轮询都会把筛选结果覆盖回全量。
+      historyFilter: { source: 'all', action: 'all' },
       // 记录可能不完整的原因（读取窗口切掉、坏行、压实、写入失败），服务端给的原文
       historyWarning: null,
       historyError: null,
@@ -813,18 +816,19 @@ window.__ModuleLoader__.load({
       }
 
       // —— 变更记录（0.8.0）——
-      async fetchHistory() {
-        return await this.postJSON('/api/soul/history', null, { method: 'GET' })
+      async fetchHistory(filter) {
+        return await this.postJSON('/api/soul/history' + historyFilterQuery(filter), null, { method: 'GET' })
       }
 
-      // 拉取记录并写入 store。
+      // 拉取记录并写入 store。筛选条件从 store 读，保证轮询与手动切换一致。
       //
       // 与 loadPersonas 同款：失败必须留下痕迹，否则界面永远停在「加载中」，
       // 与「真的还没有记录」无从区分 —— 而「到底有没有记录」正是这一组的全部意义。
       async loadHistory() {
         if (this.disposed) return
+        const filter = (this.store.getSnapshot() || {}).historyFilter
         try {
-          const payload = await this.fetchHistory()
+          const payload = await this.fetchHistory(filter)
           this.store.update((s) => {
             // 内容相同就保留旧引用，理由同 loadPersonas：每 2s 轮询都会解析出**新数组**，
             // 直接赋值会让 store 的浅比较永远判「变了」，整页白重渲染。
@@ -841,6 +845,27 @@ window.__ModuleLoader__.load({
             s.historyError = messageOf(err)
           })
         }
+      }
+
+      async setHistoryFilter(patch) {
+        const current = (this.store.getSnapshot() || {}).historyFilter || {}
+        const next = {
+          source: patch && patch.source !== undefined ? (patch.source || 'all') : (current.source || 'all'),
+          action: patch && patch.action !== undefined ? (patch.action || 'all') : (current.action || 'all')
+        }
+        this.store.update((s) => { s.historyFilter = next })
+        await this.loadHistory()
+      }
+
+      // 变更记录导出：服务端返回纯 JSON 包（不带 ok 信封），与预设包导出同款校验。
+      async exportHistory(filter) {
+        const query = historyFilterQuery(filter)
+        const response = await this.fetcher(new URL('/api/soul/history/export' + query, hostBase()), { method: 'GET' })
+        const payload = await response.json().catch(() => ({}))
+        if (!response.ok || !payload || !Array.isArray(payload.entries)) {
+          throw new Error((payload && payload.error) || `HTTP ${response.status}`)
+        }
+        return payload
       }
 
       // 撤销：把配置退回到目标记录**发生之前**。
@@ -1138,9 +1163,9 @@ window.__ModuleLoader__.load({
       // + `.selectInput` 两条规则）：高 32px、.5px border-l4、radius-md、14px/22px、白底、
       // 自绘 12px 箭头（right 12px center）、max-width 240px。
       // appearance:none 之后必须自带箭头 —— 否则在 Chrome 里会变成一个没有任何提示的方框。
-      '.soul-field select,.soul-history-retention select,.soul-bindings-new select,.soul-bindings-select{box-sizing:border-box;appearance:none;height:36px;padding:0 36px 0 14px;border:none;border-radius:var(--dsw-radius-md);background-color:var(--dsw-alias-bg-module-platform);background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2714%27 height=%2714%27 viewBox=%270 0 16 16%27 fill=%27none%27%3E%3Cpath d=%27M4 6L7.29289 9.29289C7.68342 9.68342 8.31658 9.68342 8.70711 9.29289L12 6%27 stroke=%27%2381858C%27 stroke-width=%271%27/%3E%3C/svg%3E");background-position:right 14px center;background-repeat:no-repeat;background-size:14px 14px;color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;line-height:22px;cursor:pointer;flex:none;width:auto;max-width:240px}',
+      '.soul-field select,.soul-history-retention select,.soul-history-filter select,.soul-bindings-new select,.soul-bindings-select{box-sizing:border-box;appearance:none;height:36px;padding:0 36px 0 14px;border:none;border-radius:var(--dsw-radius-md);background-color:var(--dsw-alias-bg-module-platform);background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2714%27 height=%2714%27 viewBox=%270 0 16 16%27 fill=%27none%27%3E%3Cpath d=%27M4 6L7.29289 9.29289C7.68342 9.68342 8.31658 9.68342 8.70711 9.29289L12 6%27 stroke=%27%2381858C%27 stroke-width=%271%27/%3E%3C/svg%3E");background-position:right 14px center;background-repeat:no-repeat;background-size:14px 14px;color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;line-height:22px;cursor:pointer;flex:none;width:auto;max-width:240px}',
       // 悬停与宿主 selector 一致
-      '.soul-field select:hover,.soul-history-retention select:hover,.soul-bindings-new select:hover,.soul-bindings-select:hover{background-color:var(--dsw-alias-interactive-bg-hover)}',
+      '.soul-field select:hover,.soul-history-retention select:hover,.soul-history-filter select:hover,.soul-bindings-new select:hover,.soul-bindings-select:hover{background-color:var(--dsw-alias-interactive-bg-hover)}',
       // 选择型设置行：**左文字、右下拉**（对齐宿主 PreferenceRow 的布局）。
       // 宿主是 `.row{padding:16px 0;border-bottom:.5px solid border-l2;display:flex;align-items:center;gap:8px}`
       // + `.title{font-size:14px;line-height:22px;label-primary}` + `.selector{flex:none}`。
@@ -1183,7 +1208,7 @@ window.__ModuleLoader__.load({
       "// trigger 填满 wrapper：label(flex:1) 把文字推到左、chevron 顶到右，右侧不空白。",
 "// 宿主 wrapper 是 inline span，trigger 不占满时 justify-self 无效 ⇒ 右侧留白。",
 ".soul-field-row .soul-select-trigger{width:100%;min-width:120px;max-width:280px}",
-      ".soul-history-retention .soul-select-trigger{min-width:112px}",
+      ".soul-history-retention .soul-select-trigger,.soul-history-filter .soul-select-trigger{min-width:112px}",
       ".soul-bindings-new .soul-select-trigger{min-width:120px}",
       '.soul-field select option{color:var(--dsw-alias-label-primary)}',
       '.soul-section{color-scheme:light}',
@@ -2202,11 +2227,11 @@ window.__ModuleLoader__.load({
       '.soul-sessions-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px}',
       // 保留条数（0.8.1 从设置页迁来）：一行「标签 + 下拉 + 提示」。
       // 下拉不撑满整行 —— 它是容量参数，不是表单主字段，铺满会显得比记录本身还重。
-      '.soul-history-retention{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
-      '.soul-history-retention label{margin:0;flex:none;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}',
-      '.soul-history-retention select{min-width:112px}',
-      '.soul-history-retention select:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}',
-      '.soul-history-retention select:disabled{opacity:.6}',
+      '.soul-history-retention,.soul-history-filter{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
+      '.soul-history-retention label,.soul-history-filter label{margin:0;flex:none;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}',
+      '.soul-history-retention select,.soul-history-filter select{min-width:112px}',
+      '.soul-history-retention select:focus-visible,.soul-history-filter select:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}',
+      '.soul-history-retention select:disabled,.soul-history-filter select:disabled{opacity:.6}',
       // 下拉右侧的问号提示沿用设置页的 SoulHint；这里只压掉它的上边距以对齐这一行
       '.soul-history-retention .soul-hint{margin-top:0}',
       // —— 插件详情页「人设总览」入口区块 ——
@@ -2652,6 +2677,27 @@ window.__ModuleLoader__.load({
       'history.next': '下一页',
       'history.pageInfo': '第 {page} / {total} 页 · 共 {count} 条',
       'history.clear': '清空记录',
+      'history.filterSource': '按来源筛选',
+      'history.filterAll': '全部来源',
+      'history.export': '导出记录',
+      'history.exported': '已导出 {count} 条变更记录',
+      'history.filterAction': '按动作筛选',
+      'history.filterAllActions': '全部动作',
+      'history.action.save': '保存配置',
+      'history.action.reset': '重置默认',
+      'history.action.use': '应用预设',
+      'history.action.savePreset': '存为预设',
+      'history.action.deletePreset': '删除预设',
+      'history.action.restorePreset': '恢复预设',
+      'history.action.rollback': '撤销',
+      'history.action.nickname': '修改昵称',
+      'history.action.enable': '启用',
+      'history.action.disable': '关闭',
+      'history.action.set': '设置字段',
+      'history.action.confirm': '确认',
+      'history.action.setPersona': '设置人设',
+      'history.action.import': '导入预设',
+      'history.action.update': 'レコード更新',
       'history.clearArmed': '确认清空？',
       'history.clearDone': '已清空 {count} 条变更记录。',
       // 按钮用「撤销」而不是「恢复」：点一条记录的结果是**把这一次改动撤掉**
@@ -3154,6 +3200,27 @@ window.__ModuleLoader__.load({
       'history.next': 'Next',
       'history.pageInfo': 'Page {page} of {total} · {count} entries',
       'history.clear': 'Clear history',
+      'history.filterSource': 'Filter by source',
+      'history.filterAll': 'All sources',
+      'history.export': 'Export history',
+      'history.exported': 'Exported {count} change records',
+      'history.filterAction': 'Filter by action',
+      'history.filterAllActions': 'All actions',
+      'history.action.save': 'Save settings',
+      'history.action.reset': 'Reset to defaults',
+      'history.action.use': 'Apply preset',
+      'history.action.savePreset': 'Save preset',
+      'history.action.deletePreset': 'Delete preset',
+      'history.action.restorePreset': 'Restore preset',
+      'history.action.rollback': 'Undo',
+      'history.action.nickname': 'Change nickname',
+      'history.action.enable': 'Enable',
+      'history.action.disable': 'Disable',
+      'history.action.set': 'Set field',
+      'history.action.confirm': 'Confirm',
+      'history.action.setPersona': 'Set persona',
+      'history.action.import': 'Import presets',
+      'history.action.update': 'Update',
       'history.clearArmed': 'Clear it?',
       'history.clearDone': 'Cleared {count} change records.',
       // "Undo" rather than "restore": clicking a record reverts **that change**
@@ -3645,6 +3712,27 @@ window.__ModuleLoader__.load({
       'history.next': 'Вперёд',
       'history.pageInfo': 'Страница {page} из {total} · записей {count}',
       'history.clear': 'Очистить историю',
+      'history.filterSource': 'Фильтр по источнику',
+      'history.filterAll': 'Все источники',
+      'history.export': 'Экспортировать историю',
+      'history.exported': 'Экспортировано записей: {count}',
+      'history.filterAction': 'Фильтр по действию',
+      'history.filterAllActions': 'Все действия',
+      'history.action.save': 'Сохранение настроек',
+      'history.action.reset': 'Сброс по умолчанию',
+      'history.action.use': 'Применить пресет',
+      'history.action.savePreset': 'Сохранить пресет',
+      'history.action.deletePreset': 'Удалить пресет',
+      'history.action.restorePreset': 'Восстановить пресет',
+      'history.action.rollback': 'Отмена',
+      'history.action.nickname': 'Смена имени',
+      'history.action.enable': 'Включение',
+      'history.action.disable': 'Отключение',
+      'history.action.set': 'Изменение поля',
+      'history.action.confirm': 'Подтверждение',
+      'history.action.setPersona': 'Настройка персоны',
+      'history.action.import': 'Импорт пресетов',
+      'history.action.update': 'Обновление',
       'history.clearArmed': 'Очистить?',
       'history.clearDone': 'Очищено записей изменений: {count}.',
       'history.restore': 'Отменить это изменение',
@@ -4138,6 +4226,27 @@ window.__ModuleLoader__.load({
       'history.next': '次へ',
       'history.pageInfo': '{page} / {total} ページ · 全 {count} 件',
       'history.clear': '履歴を消去',
+      'history.filterSource': '出典で絞り込み',
+      'history.filterAll': 'すべての出典',
+      'history.export': '履歴をエクスポート',
+      'history.exported': '変更履歴 {count} 件をエクスポートしました',
+      'history.filterAction': '操作で絞り込み',
+      'history.filterAllActions': 'すべての操作',
+      'history.action.save': '設定を保存',
+      'history.action.reset': '既定値にリセット',
+      'history.action.use': 'プリセットを適用',
+      'history.action.savePreset': 'プリセットを保存',
+      'history.action.deletePreset': 'プリセットを削除',
+      'history.action.restorePreset': 'プリセットを復元',
+      'history.action.rollback': '元に戻す',
+      'history.action.nickname': 'ニックネーム変更',
+      'history.action.enable': '有効化',
+      'history.action.disable': '無効化',
+      'history.action.set': 'フィールド設定',
+      'history.action.confirm': '確認',
+      'history.action.setPersona': 'ペルソナを設定',
+      'history.action.import': 'プリセットのインポート',
+      'history.action.update': '更新',
       'history.clearArmed': '消去しますか？',
       'history.clearDone': '変更履歴 {count} 件を消去しました。',
       // 按钮用「撤销」而不是「恢复」：点一条记录的结果是**把这一次改动撤掉**（连同它之后的）
@@ -4638,6 +4747,27 @@ window.__ModuleLoader__.load({
       'history.next': 'Siguiente',
       'history.pageInfo': 'Página {page} de {total} · {count} en total',
       'history.clear': 'Vaciar el historial',
+      'history.filterSource': 'Filtrar por origen',
+      'history.filterAll': 'Todos los orígenes',
+      'history.export': 'Exportar historial',
+      'history.exported': 'Se exportaron {count} registros de cambios',
+      'history.filterAction': 'Filtrar por acción',
+      'history.filterAllActions': 'Todas las acciones',
+      'history.action.save': 'Guardar ajustes',
+      'history.action.reset': 'Restablecer valores',
+      'history.action.use': 'Aplicar preset',
+      'history.action.savePreset': 'Guardar preset',
+      'history.action.deletePreset': 'Eliminar preset',
+      'history.action.restorePreset': 'Restaurar preset',
+      'history.action.rollback': 'Deshacer',
+      'history.action.nickname': 'Cambiar apodo',
+      'history.action.enable': 'Activar',
+      'history.action.disable': 'Desactivar',
+      'history.action.set': 'Establecer campo',
+      'history.action.confirm': 'Confirmar',
+      'history.action.setPersona': 'Configurar persona',
+      'history.action.import': 'Importar presets',
+      'history.action.update': 'Actualizar',
       'history.clearArmed': '¿Confirmar?',
       'history.clearDone': 'Se vaciaron {count} cambios del historial.',
       // 按钮用「撤销」而不是「恢复」：点一条记录的结果是**把这一次改动撤掉**（连同它之后的）
@@ -5138,6 +5268,27 @@ window.__ModuleLoader__.load({
       'history.next': 'Suivant',
       'history.pageInfo': 'Page {page} sur {total} · {count} au total',
       'history.clear': 'Vider l’historique',
+      'history.filterSource': 'Filtrer par source',
+      'history.filterAll': 'Toutes les sources',
+      'history.export': 'Exporter l’historique',
+      'history.exported': '{count} modifications exportées',
+      'history.filterAction': 'Filtrer par action',
+      'history.filterAllActions': 'Toutes les actions',
+      'history.action.save': 'Enregistrer les réglages',
+      'history.action.reset': 'Réinitialiser',
+      'history.action.use': 'Appliquer le preset',
+      'history.action.savePreset': 'Enregistrer le preset',
+      'history.action.deletePreset': 'Supprimer le preset',
+      'history.action.restorePreset': 'Restaurer le preset',
+      'history.action.rollback': 'Annuler',
+      'history.action.nickname': 'Changer le surnom',
+      'history.action.enable': 'Activer',
+      'history.action.disable': 'Désactiver',
+      'history.action.set': 'Définir un champ',
+      'history.action.confirm': 'Confirmer',
+      'history.action.setPersona': 'Définir la persona',
+      'history.action.import': 'Importer les presets',
+      'history.action.update': 'Mettre à jour',
       'history.clearArmed': 'Confirmer ?',
       'history.clearDone': '{count} modifications supprimées de l’historique.',
       // 按钮用「撤销」而不是「恢复」：点一条记录的结果是**把这一次改动撤掉**（连同它之后的）
@@ -5638,6 +5789,27 @@ window.__ModuleLoader__.load({
       'history.next': 'Weiter',
       'history.pageInfo': 'Seite {page} von {total} · {count} insgesamt',
       'history.clear': 'Verlauf leeren',
+      'history.filterSource': 'Nach Quelle filtern',
+      'history.filterAll': 'Alle Quellen',
+      'history.export': 'Verlauf exportieren',
+      'history.exported': '{count} Änderungen exportiert',
+      'history.filterAction': 'Nach Aktion filtern',
+      'history.filterAllActions': 'Alle Aktionen',
+      'history.action.save': 'Einstellungen speichern',
+      'history.action.reset': 'Auf Standard zurücksetzen',
+      'history.action.use': 'Preset anwenden',
+      'history.action.savePreset': 'Preset speichern',
+      'history.action.deletePreset': 'Preset löschen',
+      'history.action.restorePreset': 'Preset wiederherstellen',
+      'history.action.rollback': 'Rückgängig machen',
+      'history.action.nickname': 'Spitzname ändern',
+      'history.action.enable': 'Aktivieren',
+      'history.action.disable': 'Deaktivieren',
+      'history.action.set': 'Feld setzen',
+      'history.action.confirm': 'Bestätigen',
+      'history.action.setPersona': 'Persona festlegen',
+      'history.action.import': 'Presets importieren',
+      'history.action.update': 'Aktualisieren',
       'history.clearArmed': 'Bestätigen?',
       'history.clearDone': '{count} Einträge aus dem Verlauf gelöscht.',
       // 按钮用「撤销」而不是「恢复」：点一条记录的结果是**把这一次改动撤掉**（连同它之后的）
@@ -6138,6 +6310,27 @@ window.__ModuleLoader__.load({
       'history.next': 'Próxima',
       'history.pageInfo': 'Página {page} de {total} · {count} no total',
       'history.clear': 'Limpar o histórico',
+      'history.filterSource': 'Filtrar por origem',
+      'history.filterAll': 'Todas as origens',
+      'history.export': 'Exportar histórico',
+      'history.exported': '{count} registros de alterações exportados',
+      'history.filterAction': 'Filtrar por ação',
+      'history.filterAllActions': 'Todas as ações',
+      'history.action.save': 'Salvar configurações',
+      'history.action.reset': 'Restaurar padrão',
+      'history.action.use': 'Aplicar predefinição',
+      'history.action.savePreset': 'Salvar predefinição',
+      'history.action.deletePreset': 'Excluir predefinição',
+      'history.action.restorePreset': 'Restaurar predefinição',
+      'history.action.rollback': 'Desfazer',
+      'history.action.nickname': 'Alterar apelido',
+      'history.action.enable': 'Ativar',
+      'history.action.disable': 'Desativar',
+      'history.action.set': 'Definir campo',
+      'history.action.confirm': 'Confirmar',
+      'history.action.setPersona': 'Definir persona',
+      'history.action.import': 'Importar predefinições',
+      'history.action.update': 'Atualizar',
       'history.clearArmed': 'Confirmar?',
       'history.clearDone': '{count} alterações removidas do histórico.',
       // 按钮用「撤销」而不是「恢复」：点一条记录的结果是**把这一次改动撤掉**（连同它之后的）
@@ -6507,8 +6700,25 @@ window.__ModuleLoader__.load({
       subagentPersona: 'field.subagentPersona'
     }
 
-    // 与 lib/history.mjs 的 HISTORY_SOURCES 对齐；认不出的来源原样显示。
+    // 与 lib/history.mjs 的 HISTORY_SOURCES / HISTORY_ACTIONS 对齐；认不出的原样显示。
     const HISTORY_SOURCES = ['web', 'command', 'tool', 'service', 'persona', 'rollback', 'restorePersona']
+    const HISTORY_ACTIONS = [
+      'save', 'reset', 'use', 'savePreset', 'deletePreset', 'restorePreset',
+      'rollback', 'nickname', 'enable', 'disable', 'set', 'confirm',
+      'setPersona', 'import', 'update'
+    ]
+
+    // 列表与导出共用同一组筛选参数，保证「看到什么就导出什么」。
+    const historyFilterQuery = (filter) => {
+      const parts = []
+      if (filter && typeof filter.source === 'string' && filter.source !== 'all') {
+        parts.push(`source=${encodeURIComponent(filter.source)}`)
+      }
+      if (filter && typeof filter.action === 'string' && filter.action !== 'all') {
+        parts.push(`action=${encodeURIComponent(filter.action)}`)
+      }
+      return parts.length > 0 ? `?${parts.join('&')}` : ''
+    }
 
     // 一次最多铺开多少条。记录上限是 200 条，全渲染会让这一组比整个设置页还长；
     // 超出的折成一行「还有 N 条」，想看完的人再点一次。
@@ -6755,7 +6965,7 @@ window.__ModuleLoader__.load({
       const onOwnDetailPage = isOwnPluginDetailPage(subject)
 
       const state = useSoulController((state) => state)
-      const { history, historyWarning, historyMax, historyError, historyMaxEntries } = state
+      const { history, historyWarning, historyMax, historyError, historyMaxEntries, historyFilter } = state
 
       // 结果提示：与设置页同款双轨 —— 成功绿字（role=status）、失败红字（role=alert），
       // 失败压过成功。独立于 pendingUndo/pendingClear（那两个有 5s 超时）。
@@ -6772,6 +6982,7 @@ window.__ModuleLoader__.load({
       // （校验 / 磁盘损坏）时退回原值并报红字。不做「保存中禁用」——这是个
       // 一次性动作，且服务端有写队列，连点几次只会依次落盘。
       const [retentionPending, setRetentionPending] = React.useState(false)
+      const [exportPending, setExportPending] = React.useState(false)
       const savedRetention = Number.isFinite(historyMaxEntries) ? historyMaxEntries : HISTORY_MAX_ENTRIES_DEFAULT
 
       // —— 二次确认与浏览状态（从 SoulSettings 平移，语义不变）——
@@ -6889,6 +7100,31 @@ window.__ModuleLoader__.load({
           showNotice(t('history.clearDone', { count: String(removed) }))
         } catch (err) {
           showError(messageOf(err))
+        }
+      }
+
+      const handleExportHistory = async () => {
+        if (exportPending) return
+        setExportPending(true)
+        try {
+          const pack = await controller.exportHistory(historyFilter)
+          const blob = new Blob([JSON.stringify(pack, null, 2)], { type: 'application/json' })
+          const url = URL.createObjectURL(blob)
+          try {
+            const anchor = document.createElement('a')
+            anchor.href = url
+            anchor.download = `dsh-soul-history-${new Date().toISOString().slice(0, 10)}.json`
+            if (document.body && typeof document.body.appendChild === 'function') document.body.appendChild(anchor)
+            if (typeof anchor.click === 'function') anchor.click()
+            if (typeof anchor.remove === 'function') anchor.remove()
+          } finally {
+            URL.revokeObjectURL(url)
+          }
+          showNotice(t('history.exported', { count: String(pack.entries.length) }))
+        } catch (err) {
+          showError(t('transfer.failed', { reason: messageOf(err) }))
+        } finally {
+          setExportPending(false)
         }
       }
 
@@ -7088,6 +7324,36 @@ window.__ModuleLoader__.load({
           // 保留条数在空态 / 读取失败时也照常渲染（与「当前有几条」无关）；
           // 清空只在实际有记录时出现（没有记录可清，且它是不可逆动作）。
           e('div', { className: 'soul-detail-history-tools' },
+            // 只读来源/动作筛选与导出：都收在标题行右侧工具组，不额外占一整行。
+            e('div', { className: 'soul-history-filter' },
+              e('label', { htmlFor: 'soul-history-filter' }, t('history.filterSource')),
+              e(SoulSelect, {
+                id: 'soul-history-filter',
+                value: (historyFilter && historyFilter.source) || 'all',
+                options: [
+                  { value: 'all', label: t('history.filterAll') },
+                  ...HISTORY_SOURCES.map((source) => ({ value: source, label: t(`history.source.${source}`) }))
+                ],
+                onChange: (next) => { void controller.setHistoryFilter({ source: next }) }
+              })
+            ),
+            e('div', { className: 'soul-history-filter' },
+              e('label', { htmlFor: 'soul-history-filter-action' }, t('history.filterAction')),
+              e(SoulSelect, {
+                id: 'soul-history-filter-action',
+                value: (historyFilter && historyFilter.action) || 'all',
+                options: [
+                  { value: 'all', label: t('history.filterAllActions') },
+                  ...HISTORY_ACTIONS.map((action) => ({ value: action, label: t(`history.action.${action}`) }))
+                ],
+                onChange: (next) => { void controller.setHistoryFilter({ action: next }) }
+              })
+            ),
+            e(ui.Button, {
+              variant: 'outline',
+              disabled: exportPending,
+              onClick: () => { void handleExportHistory() }
+            }, t('history.export')),
             e('div', { className: 'soul-history-retention' },
               e('label', { htmlFor: 'soul-historyMaxEntries' }, t('history.maxEntries')),
               e(SoulSelect, {

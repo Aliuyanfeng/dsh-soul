@@ -27,7 +27,7 @@ import { findHookOrderViolations } from './lib/hook-order.mjs'
 
 // 基线运行应跑出的断言数。本脚本没有环境相关跳过（客户端源码与 Node 都在），
 // 所以链里的 `--strict` 对它无额外语义；数字由下面的 assertCount 守住。
-const EXPECTED_ASSERTIONS = 140
+const EXPECTED_ASSERTIONS = 141
 
 // 内置的界面语言词典（按书写顺序）。这是加语言时唯一需要手改的清单：
 // 少写一门，C134 就不会检查它；多写一门而没有对应词典，C134 会直接报「找不到词典」。
@@ -3548,6 +3548,71 @@ await check('C20 点叠层侧边卡只翻页、不翻面（整面点击必须限
     assert.ok(textOf(tree).includes(zh['sessions.scanIncomplete']), '扫描不完整时必须说清没做判定')
     assert.equal(findAllByClass(tree, 'soul-ws-action-armed').length, 0, '扫描不完整时不得给出确认删除的入口')
   })
+
+  await check('C147 变更记录筛选与导出：来源/动作共用一组条件，列表与导出完全一致', async () => {
+    const world = await boot()
+    const zh = world.dicts.zh
+    const entries = [
+      historyEntry({ id: 'e-1', before: { enabled: false }, after: { enabled: true } }),
+      historyEntry({ id: 'e-2', action: 'import', personas: { added: ['迁移A'], updated: [], removed: [] } }),
+      historyEntry({ id: 'e-3', source: 'tool', action: 'setPersona', before: { style: 'efficient' }, after: { style: 'professional' } })
+    ]
+    const filterEntries = (call) => {
+      const q = new URLSearchParams(call.search || '')
+      const source = q.get('source')
+      const action = q.get('action')
+      return entries.filter((e) => (!source || e.source === source) && (!action || e.action === action))
+    }
+    world.routes['/api/soul/history'] = (call) => ({ ok: true, entries: filterEntries(call), max: 200, warning: null })
+    world.routes['/api/soul/history/export'] = (call) => ({
+      version: 1, exportedAt: '2026-12-30T00:00:00.000Z', entries: filterEntries(call)
+    })
+
+    let detail = await renderDetailSettled(world)
+    const head = findAllByClass(detail, 'soul-detail-history-head')[0]
+    const tools = findAllByClass(head, 'soul-detail-history-tools')[0]
+    assert.ok(tools, '标题行右侧应有工具组')
+    assert.equal(findAllByClass(tools, 'soul-history-filter').length, 2, '来源与动作两个筛选应都在工具组内')
+    const sourceCtl = soulSelect(detail, 'soul-history-filter')
+    const actionCtl = soulSelect(detail, 'soul-history-filter-action')
+    assert.ok(sourceCtl && actionCtl, '两个筛选下拉都应渲染')
+    assert.deepEqual(sourceCtl.options.map((o) => o.value),
+      ['all', 'web', 'command', 'tool', 'service', 'persona', 'rollback', 'restorePersona'], '来源档位应覆盖服务端枚举')
+    assert.equal(actionCtl.options.length, 16, '动作档位应为「全部动作」+ 服务端全部动作枚举')
+    assert.equal(actionCtl.options[0].label, zh['history.filterAllActions'])
+    assert.equal(actionCtl.options.find((o) => o.value === 'import').label, zh['history.action.import'], '动作选项应有八语标签，不露裸键')
+    assert.equal(findAllByClass(detail, 'soul-history-item').length, 3, '初始应显示全量 3 条')
+
+    // 切来源：带上 ?source=，且轮询时 store 仍带着同一条件
+    fetchCalls.length = 0
+    await sourceCtl.choose('web')
+    detail = await renderDetailSettled(world)
+    assert.ok(fetchCalls.some((c) => c.path === '/api/soul/history' && c.search === '?source=web'), '切来源应发 ?source=web')
+    assert.equal(soulSelect(detail, 'soul-history-filter').value, 'web', '来源筛选应停在新值上')
+    assert.equal(findAllByClass(detail, 'soul-history-item').length, 2, '来源过滤后只剩 web 的 2 条')
+
+    // 再切动作：两个条件叠加，导出也必须沿用同一组条件
+    fetchCalls.length = 0
+    await actionCtl.choose('import')
+    detail = await renderDetailSettled(world)
+    assert.ok(fetchCalls.some((c) => c.path === '/api/soul/history' && c.search === '?source=web&action=import'),
+      '来源与动作应叠加查询')
+    assert.equal(soulSelect(detail, 'soul-history-filter-action').value, 'import', '动作筛选应停在新值上')
+    assert.equal(findAllByClass(detail, 'soul-history-item').length, 1, '叠加过滤后只剩导入那 1 条')
+
+    const toolsNow = findAllByClass(findAllByClass(detail, 'soul-detail-history-head')[0], 'soul-detail-history-tools')[0]
+    const exportBtn = findAll(toolsNow, (n) => n.type === 'ui-button' && textOf(n) === zh['history.export'])[0]
+    assert.ok(exportBtn, '导出按钮应使用宿主 ui.Button')
+    assert.equal(exportBtn.props.variant, 'outline')
+    fetchCalls.length = 0
+    await exportBtn.props.onClick()
+    detail = await renderDetailSettled(world)
+    assert.ok(fetchCalls.some((c) => c.path === '/api/soul/history/export' && c.search === '?source=web&action=import'),
+      '导出应带与列表完全相同的筛选参数')
+    const green = findAllByClass(detail, 'soul-saved-notice')
+    assert.equal(green.length, 1, '导出成功应就地显示绿字提示')
+    assert.equal(textOf(green[0]), zh['history.exported'].replace('{count}', '1'), '提示条数应为过滤后的条数')
+  })
 } finally {
   restoreTimers()
 }
@@ -6515,7 +6580,7 @@ assert.match(body, /setInterval\(refresh, 2000\)/, '必须有兜底轮询')
     const zh = dicts.zh
     const ja = dicts.ja
     const keys = Object.keys(zh)
-    assert.equal(keys.length, 468, '中文词典的键数变了：新键要同步到每门语言并更新这里的基线')
+    assert.equal(keys.length, 489, '中文词典的键数变了：新键要同步到每门语言并更新这里的基线')
 
     // 键集与键序：顺序一致不是洁癖 —— 顺序对齐时 review diff 才能一眼看出「少了一条」。
     for (const name of EXPECTED_DICT_LOCALES.filter((locale) => locale !== 'zh')) {

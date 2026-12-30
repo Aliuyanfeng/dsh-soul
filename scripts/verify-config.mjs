@@ -42,7 +42,7 @@ import {
   sanitizeConfig,
   sanitizePersonaName
 } from '../lib/config.mjs'
-import { MAX_ENTRIES, auditFields } from '../lib/history.mjs'
+import { HISTORY_ACTIONS, HISTORY_SOURCES, MAX_ENTRIES, auditFields } from '../lib/history.mjs'
 import { fieldProvenanceOf, primaryLayerOf } from '../lib/scope-provenance.mjs'
 import {
   BUILTIN_PERSONAS,
@@ -61,7 +61,7 @@ import { assertCount, skipNote } from './lib/skip-report.mjs'
 // 注意：本脚本没有环境相关的跳过分支（只读仓库内的文件与纯函数，不依赖浏览器 / DSH /
 // 平台能力），所以链里的 `--strict` 对它是空操作 —— 这是**事实描述**，不是缺陷。
 // 它的数字由这里的 assertCount 守住；需要 --strict 的是那些有跳过能力的脚本。
-const EXPECTED_ASSERTIONS = 192
+const EXPECTED_ASSERTIONS = 193
 
 // 契约侧对「特质 / 人格维度」的预期集合：新增一个特质时只需改这里，
 // 下面 7 处集合断言全部由它派生；另有一条独立断言把这份预期与
@@ -3900,6 +3900,24 @@ check('变更记录分组：字段标签覆盖全部审计字段，且只渲染�
     '工作区卡片名称应加粗加大，与路径/状态等正文区分')
   assert.match(clientCode, /\.soul-detail-history-tools\{margin-left:auto;display:flex/,
     '保留条数与清空记录应组成标题行右侧的 flex 工具组')
+})
+
+check('变更记录筛选与导出：列表和导出共用白名单筛选，枚举与客户端一致', () => {
+  assert.equal((indexSource.match(/parseHistoryFilter\(req\.url\)/g) || []).length, 2,
+    '列表与导出两条路由都必须经 parseHistoryFilter 白名单筛选')
+  assert.match(indexSource, /path: '\/api\/soul\/history\/export'/, '导出应注册为独立只读路由')
+  assert.match(clientCode, /const historyFilterQuery = \(filter\) =>/,
+    '客户端应共用一份查询参数构造逻辑，保证「看到什么就导出什么」')
+  assert.equal((clientCode.match(/historyFilterQuery\(filter\)/g) || []).length, 2,
+    '列表与导出都必须带同一组筛选条件')
+  const literalOf = (anchor) => {
+    const tail = clientCode.slice(clientCode.indexOf(anchor))
+    return [...tail.slice(0, tail.indexOf(']')).matchAll(/'([^']+)'/g)].map((m) => m[1])
+  }
+  const clientSources = literalOf('const HISTORY_SOURCES = ')
+  const clientActions = literalOf('const HISTORY_ACTIONS = ')
+  assert.deepEqual(clientSources, HISTORY_SOURCES, '客户端来源枚举必须与服务端一致')
+  assert.deepEqual(clientActions, HISTORY_ACTIONS, '客户端动作枚举必须与服务端一致')
 })
 
 // ---------- 工作区绑定（0.8.1-b）----------

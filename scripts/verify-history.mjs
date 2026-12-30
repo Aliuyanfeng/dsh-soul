@@ -46,6 +46,7 @@ import {
   readHistoryFile,
   recordHistoryEntry,
   serializeEntry,
+  filterHistoryEntries,
   toHistoryResponse,
   workspacesValueOf
 } from '../lib/history.mjs'
@@ -57,7 +58,7 @@ const root = mkdtempSync(join(tmpdir(), 'dsh-soul-history-'))
 // 断言条数写死：新增/删除用例时数字必须一起改。
 // 「本次真的跑了这么多」与「我以为跑了这么多」不是同一件事 —— 少跑的那几条
 // 看起来和黄了没区别，所以 assertCount 不一致时整脚本判失败。
-const EXPECTED_ASSERTIONS = 49
+const EXPECTED_ASSERTIONS = 50
 let fileSeq = 0
 function freshPath(label = 'soul-config.history.jsonl') {
   fileSeq += 1
@@ -891,6 +892,24 @@ await check('toHistoryResponse 的 max 来自调用方（配置承诺），非�
   for (const bad of [undefined, null, 0, -1, NaN, Infinity, '50']) {
     assert.equal(toHistoryResponse(read, null, bad).max, MAX_ENTRIES, `max=${String(bad)} 应回退模块常量`)
   }
+})
+
+console.log('只读筛选')
+
+await check('filterHistoryEntries 按来源/动作白名单筛选，且不改原数组', () => {
+  const entries = [
+    { id: 'a', source: 'web', action: 'save' },
+    { id: 'b', source: 'web', action: 'import' },
+    { id: 'c', source: 'tool', action: 'save' },
+    { id: 'd', source: 'rollback', action: 'rollback' }
+  ]
+  assert.equal(filterHistoryEntries(entries, {}), entries, '无筛选条件时应原样返回同一数组引用')
+  assert.equal(filterHistoryEntries(entries, { source: [], action: [] }), entries, '空数组视作未筛选')
+  assert.deepEqual(filterHistoryEntries(entries, { source: ['web'] }).map((e) => e.id), ['a', 'b'])
+  assert.deepEqual(filterHistoryEntries(entries, { action: ['save'] }).map((e) => e.id), ['a', 'c'])
+  assert.deepEqual(filterHistoryEntries(entries, { source: ['web', 'tool'], action: ['save'] }).map((e) => e.id), ['a', 'c'])
+  assert.deepEqual(filterHistoryEntries(entries, { source: ['unknown'] }), [], '未知来源给出空列表而不是回退全量')
+  assert.equal(entries.length, 4, '筛选不得改动原数组')
 })
 
 console.log('模块边界')

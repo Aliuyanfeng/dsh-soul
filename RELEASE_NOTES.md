@@ -101,6 +101,12 @@ peerDependencies（DSH 在装载插件前校验，**比较对象是 DSH 运行�
 - 侧栏总览会话行的来源标签由「跟随上层」细化到具体层；被覆盖的字段另起一行紧凑胶囊 `字段名 ← 来源层`（只列非全局字段，字段名复用变更记录标签）。八语词典各新增 4 个 `ov.source.*` / `ov.fieldSources` 键（464 → 468）。
 - 回归：`verify-config` 191 → 192（纯函数逐层优先级与同源推导）、`verify-client` 139 → 140（C146 真实渲染总览会话胶囊）、`DEBUGGING.md` 同步。
 
+**变更记录按来源 / 动作筛选与导出**
+- `lib/history.mjs` 新增只读 `filterHistoryEntries(entries, filter)`，按 `source` / `action` 白名单过滤倒序条目，空条件原样返回同一数组引用，不改动原数组。
+- `index.mjs` 新增 `parseHistoryFilter(rawUrl)`（逗号分隔多值、白名单去除未知值），`GET /api/soul/history` 在 `limit` 之前应用筛选，不动 `max` / `warning`；新增 `GET /api/soul/history/export` 返回不带 `ok` 信封的纯 JSON 包 `{ version, exportedAt, entries }`，与列表共用同一筛选参数，做到「看到什么就导出什么」。
+- 详情页「变更记录」标题行右侧工具组补两个只读筛选下拉（来源 / 动作）与「导出记录」按钮，导出下载 `dsh-soul-history-<日期>.json` 并就地提示条数。筛选状态在 store 中，2s 轮询与导出沿用同一条件；八语词典各新增 17 个筛选/动作标签键（468 → 489）。
+- 回归：`verify-history` 49 → 50（筛选纯函数）、`verify-config` 192 → 193（列表与导出共用筛选、客户端枚举与服务端一致）、`verify-client` 140 → 141（C147 来源/动作叠加筛选与同条件导出）、`DEBUGGING.md` 同步。
+
 ### v0.19.0（2026-12-29）
 
 本轮主题是**把「撤销」承诺补齐，并让预设库能换机、能分享**，同时新增两档特质；提示词生效通道不变，新增特质取默认档时编译结果逐字不变。

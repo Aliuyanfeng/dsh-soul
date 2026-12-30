@@ -176,6 +176,9 @@ import {
   diffFields,
   diffPersonas,
   diffWorkspaces,
+  filterHistoryEntries,
+  HISTORY_ACTIONS,
+  HISTORY_SOURCES,
   findEntryIndex,
   hasWorkspaceEvents,
   hashConfig,
@@ -2833,6 +2836,23 @@ function parseLimit(rawUrl) {
   }
 }
 
+// 只读筛选参数：source / action 支持逗号分隔多值，按白名单取值；非法值忽略，
+// 不因为一个筛选参数把整个列表读接口打挂。
+function parseHistoryFilter(rawUrl) {
+  try {
+    const q = new URL(String(rawUrl || ''), 'http://localhost').searchParams
+    const pick = (key, allowed) => {
+      const raw = q.get(key)
+      if (!raw) return null
+      const values = [...new Set(raw.split(',').map((v) => v.trim()).filter((v) => allowed.includes(v)))]
+      return values.length > 0 ? values : null
+    }
+    return { source: pick('source', HISTORY_SOURCES), action: pick('action', HISTORY_ACTIONS) }
+  } catch {
+    return { source: null, action: null }
+  }
+}
+
 // ==================== 预设包导出 / 导入 ====================
 //
 // 只搬预设库，不碰活动配置与「关于你」（见 lib/export-import.mjs 文件头）。
@@ -2962,6 +2982,8 @@ function registerHistoryRoutes(ctx) {
             maxEntries = undefined
           }
           const payload = toHistoryResponse(read, lastHistoryFailure, maxEntries)
+          // 只读筛选（?source= / ?action=）在 limit 之前应用，且不动 max / warning。
+          payload.entries = filterHistoryEntries(payload.entries, parseHistoryFilter(req.url))
           // ?limit= 只影响本次返回的条数，**不动 max** —— max 是容量上限（压实后保多少条），
           // 拿它当「本次有多少条」用，客户端会在两种含义之间猜。
           const limit = parseLimit(req.url)
@@ -2969,6 +2991,27 @@ function registerHistoryRoutes(ctx) {
             payload.entries = payload.entries.slice(0, limit)
           }
           send(res, 200, { ok: true, ...payload })
+        } catch (err) {
+          send(res, 500, { ok: false, error: String(err.message || err) })
+        }
+      }
+    })
+
+    // 变更记录导出（只读、纯 JSON 包，下载即可留档；支持与列表相同的筛选参数）。
+    // 条目含 before 里的昵称 / 职业 / 自述 / 自定义指令原文，故与预设包一样不带 ok 信封，
+    // 明确是「用户主动下载的文件」而不是 API 响应。
+    wsCtx.webServer.register({
+      kind: 'exact',
+      path: '/api/soul/history/export',
+      handler: async (req, res) => {
+        if (req.method !== 'GET') {
+          send(res, 405, { ok: false, error: 'Method not allowed' })
+          return
+        }
+        try {
+          const read = await readHistoryFile(historyPath())
+          const entries = filterHistoryEntries(toHistoryResponse(read, null, undefined).entries, parseHistoryFilter(req.url))
+          send(res, 200, { version: 1, exportedAt: new Date().toISOString(), entries })
         } catch (err) {
           send(res, 500, { ok: false, error: String(err.message || err) })
         }
