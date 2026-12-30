@@ -60,7 +60,17 @@ import { assertCount, skipNote } from './lib/skip-report.mjs'
 // 注意：本脚本没有环境相关的跳过分支（只读仓库内的文件与纯函数，不依赖浏览器 / DSH /
 // 平台能力），所以链里的 `--strict` 对它是空操作 —— 这是**事实描述**，不是缺陷。
 // 它的数字由这里的 assertCount 守住；需要 --strict 的是那些有跳过能力的脚本。
-const EXPECTED_ASSERTIONS = 190
+const EXPECTED_ASSERTIONS = 191
+
+// 契约侧对「特质 / 人格维度」的预期集合：新增一个特质时只需改这里，
+// 下面 7 处集合断言全部由它派生；另有一条独立断言把这份预期与
+// lib/config.mjs 的 PERSONA_FIELDS / DEFAULT_CONFIG 锁死，既省去逐处同步，
+// 又不降低契约强度（运行时误删/改名特质仍会立刻红）。
+const TRAIT_FIELDS = ['headingLists', 'emoji', 'tables', 'warmth', 'enthusiasm']
+const PERSONA_DIM_FIELDS = ['style', ...TRAIT_FIELDS, 'replyLength', 'customInstructions']
+const META_FIELD_KEYS = [...TRAIT_FIELDS, 'language', 'replyLength'].sort()
+const PERSONA_DIM_KEYS = ['style', ...TRAIT_FIELDS, 'replyLength', 'language']
+const PERSONA_SNAPSHOT_KEYS = ['style', ...TRAIT_FIELDS, 'replyLength', 'language', 'customInstructions']
 
 let passed = 0
 const failures = []
@@ -1049,14 +1059,23 @@ check('预设的保存与应用都只遍历 PERSONA_FIELDS 这一份白名单', 
   }
 })
 
+check('契约侧特质与维度集合与运行时配置一致（新增特质只需改契约常量 + 实现层）', () => {
+  const runtimeTraits = PERSONA_FIELDS.filter((field) => !['style', 'replyLength', 'customInstructions'].includes(field))
+  assert.deepEqual(TRAIT_FIELDS, runtimeTraits,
+    '契约侧 TRAIT_FIELDS 与 PERSONA_FIELDS 漂移：新增特质时先改契约常量，再同步 lib/config.mjs 等实现层')
+  assert.deepEqual([...PERSONA_DIM_FIELDS].sort(), [...PERSONA_FIELDS].sort(),
+    '契约侧人格维度集合应与 PERSONA_FIELDS 一致（language 本就不在 PERSONA_FIELDS 里）')
+  assert.deepEqual([...PERSONA_SNAPSHOT_KEYS].sort(), [...PERSONA_FIELDS, 'language'].sort(),
+    '契约侧预设快照字段集合应与 PERSONA_FIELDS + language 一致')
+  for (const field of TRAIT_FIELDS) {
+    assert.equal(DEFAULT_CONFIG[field], 'default', `${field} 默认档应为 default（不产生提示词文本）`)
+  }
+})
+
 check('内置人设的枚举值与文本长度合法，且都有自定义指令', () => {
   const enums = {
     style: STYLE_VALUES,
-    headingLists: TRAIT_VALUES,
-    emoji: TRAIT_VALUES,
-    tables: TRAIT_VALUES,
-    warmth: TRAIT_VALUES,
-    enthusiasm: TRAIT_VALUES,
+    ...Object.fromEntries(TRAIT_FIELDS.map((field) => [field, TRAIT_VALUES])),
     replyLength: REPLY_LENGTH_VALUES
   }
   const view = mergePersonas(null)
@@ -1241,7 +1260,7 @@ check('客户端摘要覆盖的字段集合固定', () => {
   const block = clientCode.match(/const META_FIELD_VALUES = \{([\s\S]*?)\}/)
   assert.ok(block, '客户端缺少 META_FIELD_VALUES')
   const fields = [...block[1].matchAll(/(\w+):/g)].map((m) => m[1]).sort()
-  assert.deepEqual(fields, ['emoji', 'enthusiasm', 'headingLists', 'language', 'replyLength', 'tables', 'warmth'])
+  assert.deepEqual(fields, META_FIELD_KEYS)
 })
 
 check('客户端为内置预设提供四语文案键', () => {
@@ -3069,11 +3088,7 @@ check('每种语言的文案表覆盖全部枚举取值（风格 / 特质 / 篇�
   const NO_TEXT = new Set(['default', 'normal'])
   const groups = [
     ['styles', STYLE_VALUES],
-    ['headingLists', TRAIT_VALUES],
-    ['emoji', TRAIT_VALUES],
-    ['tables', TRAIT_VALUES],
-    ['warmth', TRAIT_VALUES],
-    ['enthusiasm', TRAIT_VALUES],
+    ...TRAIT_FIELDS.map((field) => [field, TRAIT_VALUES]),
     ['replyLength', REPLY_LENGTH_VALUES]
   ]
   const tables = [
@@ -3352,13 +3367,13 @@ check('set_persona 接入宿主原生审批（三态 + 文本退化）', () => {
   )
 })
 
-check('每个内置预设都声明全 8 个人格维度（language 豁免）', () => {
+check(`每个内置预设都声明全 ${PERSONA_DIM_FIELDS.length} 个人格维度（language 豁免）`, () => {
   // 声明列表同时驱动应用与匹配，两者需求相反：应用希望「少声明不越权」，
   // 匹配希望「全声明才严格」。早期只声明要改的维度 ⇒ 匹配退化成宽松比较：
   // 改一个未声明的特质后 ★ 仍挂着，且同一动作结果随预设而变（实测：改 emoji
   // 在「极简主义者」上丢 ★、在「苏格拉底式提问者」上不丢）⇒ 用户无法形成稳定预期。
   // 现统一为全量声明，语义单一：**改任何特质 ⇒ 不再属于该预设**。
-  const DIMS = ['style', 'headingLists', 'emoji', 'tables', 'warmth', 'enthusiasm', 'replyLength', 'customInstructions']
+  const DIMS = PERSONA_DIM_FIELDS
   const view = mergePersonas(null)
   for (const name of builtinPersonaNames()) {
     const declared = declaredPersonaKeys(view[name]).filter((k) => k !== 'language')
@@ -3547,7 +3562,7 @@ check('卡背（详情面）展示全部维度与全文，且不动卡片 transf
   // 两个面都要隐藏背面，否则会看到反面内容的镜像
   assert.match(cssBlock.match(/\.soul-persona-face\{([^}]*)\}/)?.[1] ?? '', /backface-visibility:hidden/, '面须 backface-visibility:hidden')
   // ③ 背面必须由维度 key 列表驱动渲染（写死易漏项）
-  assert.match(clientSource, /const PERSONA_DIM_KEYS = \['style', 'headingLists', 'emoji', 'tables', 'warmth', 'enthusiasm', 'replyLength', 'language'\]/, '缺少维度 key 列表')
+  assert.match(clientSource, new RegExp(`const PERSONA_DIM_KEYS = \\['${PERSONA_DIM_KEYS.join("', '")}'\\]`), '缺少维度 key 列表')
   assert.match(backBlock, /PERSONA_DIM_KEYS\.map/, '背面应由 PERSONA_DIM_KEYS 驱动渲染')
   // ④ 全文**不截断**（正面才截断）
   // 0.9.0-d 起提到模块级（personaFullTextOf，多一个 t 参数）—— 会话 tab 的右栏详情
@@ -3781,11 +3796,7 @@ check('变更记录分组：字段标签覆盖全部审计字段，且只渲染�
   assert.ok(enumBlock !== '', '找不到 HISTORY_ENUM_VALUES（枚举值的文案来源）')
   for (const [field, constName] of [
     ['style', 'STYLE_VALUES'],
-    ['headingLists', 'TRAIT_VALUES'],
-    ['emoji', 'TRAIT_VALUES'],
-    ['tables', 'TRAIT_VALUES'],
-    ['warmth', 'TRAIT_VALUES'],
-    ['enthusiasm', 'TRAIT_VALUES'],
+    ...TRAIT_FIELDS.map((field) => [field, 'TRAIT_VALUES']),
     ['replyLength', 'REPLY_LENGTH_VALUES'],
     ['trailSpeed', 'TRAIL_SPEED_VALUES'],
     ['trailWidth', 'TRAIL_WIDTH_VALUES']
@@ -4332,7 +4343,7 @@ check('0.9.0-q 保存预设的重复门禁：投影比较 + 两条入口共用 +
   assert.ok(zq, '前置条件：内置「自驱型协作者」存在')
   // 全字段快照（模拟「存为预设」存下的内容：遍历全部 PERSONA_FIELDS）
   const snapshot = {}
-  for (const key of ['style', 'headingLists', 'emoji', 'tables', 'warmth', 'enthusiasm', 'replyLength', 'language', 'customInstructions']) {
+  for (const key of PERSONA_SNAPSHOT_KEYS) {
     snapshot[key] = zq[key] !== undefined ? zq[key] : 'default'
   }
   assert.equal(

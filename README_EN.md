@@ -90,6 +90,9 @@ A personalization plugin for DeepSeek Harness (DSH). Configure your agent's nick
 | `0.14.0` | **Russian** — Русский joins the output languages, and the 7 built-in personas are localized under a Russian UI | Released |
 | `0.15.0` | **Japanese** — 日本語 joins the output languages (Japanese names / descriptions / instructions for built-in personas still pending) | Released |
 | `0.16.0` | **Complete the language set** — close the gap 0.15.0 left by localizing the built-in personas in Japanese (`lib/personas-ja.mjs`); ship the UI text for four languages inside the package (zh / en / ru / ja, Russian merged from the MIT pack, no overlay to install); the host's 8 output languages and 8 UI languages are all covered | Released |
+| `0.17.0` | **Follow DSH 0.3.0-rc.1** — widen the peer upper bound to the 0.4 line; fix `set_persona` registration broken by an ABI gate since 0.2.x and the duplicate "running" indicator in the 0.3.0 sidebar | Released |
+| `0.18.0` | **Follow DSH 0.4.0-rc.1** — widen the peer upper bound to the 0.5 line; migrate the host `SystemPrompt` regression harness to the 0.4 interface and verify services, slots, theme tokens and DOM anchors | Released |
+| `0.19.0` | **Preset transfer and readable history** — add "Warmth" and "Enthusiasm" traits with tuned values for all 7 built-in personas; preset pack export / import, horizontal timeline with structured detail, workspace persona card grid with illustration backgrounds, and a fix for stale hot-reloaded styles | Released |
 | Won't do | Self-evolution proposals with diff approval — persona writes already go through `set_persona` and the host's native approval; Agent-initiated proposals conflict with the user-decides boundary, so no separate proposal state machine | Settled |
 | Won't do | Memory layer — cross-session memory belongs in a dedicated memory plugin, not in `dsh-soul`'s config/scoping responsibility | Settled |
 

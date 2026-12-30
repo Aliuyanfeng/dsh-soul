@@ -207,7 +207,7 @@ curl.exe -s "http://127.0.0.1:3080/plugins/soul/client.js" | Select-String "soul
 
 | 层 | 脚本 | 声明断言数 | 会不会跳过 |
 | --- | --- | --- | --- |
-| 纯函数 / 契约 | `verify-config` | 190 | 不整脚本跳过；本机未装宿主包时个别项 `skipNote`（`--strict` 下判失败） |
+| 纯函数 / 契约 | `verify-config` | 191 | 不整脚本跳过；本机未装宿主包时个别项 `skipNote`（`--strict` 下判失败） |
 | 持久化行为 | `verify-store` | 18 | 仅 1 项（平台不提供 inode 时） |
 | 持久化行为 | `verify-history` | 49 | 否 |
 | 纯函数（目录绑定） | `verify-bindings` | 48 | 否 |

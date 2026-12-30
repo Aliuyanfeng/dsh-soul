@@ -342,7 +342,7 @@ function builtinPersonaNamesSafe() {
 // ==================== 提示词文案与构建器 ====================
 
 // 提示词固定文案表：所有进入 system prompt / 会话注入 / 工具返回的文本，
-// 按输出语言（config.language）提供中英两套，键集完全对齐。
+// 按输出语言（config.language）提供八语文案，键集完全对齐。
 const PROMPT_TEXT = {
   zh: {
     roleHeader: '[角色设定]',
@@ -1114,7 +1114,7 @@ function warnOnce(ctx, reason, message) {
 // 把内部原因码翻译成一句能直接看懂的话（/soul show、设置页、状态端点共用）。
 //
 // 文案取自 **COMMAND_MESSAGES**（不是 PROMPT_TEXT）：delivery* 系列键只定义在命令文案表里，
-// 两者都按 config.language 提供中英两套。这里此前误用 promptTextOf ⇒ 该函数在
+// 两者都按 config.language 提供八语文案。这里此前误用 promptTextOf ⇒ 该函数在
 // 'agents-service-unavailable' 分支返回 undefined（JSON 序列化时字段整个消失，故障对
 // 用户不可见），在 'inject-failed' 分支直接抛 TypeError（保存已落盘却报 HTTP 500）。
 function deliveryProblemText(config) {
@@ -5818,7 +5818,7 @@ function registerTools(ctx) {
             description: '预设名：把该预设声明的人设字段整套写进去（可再用其它参数覆盖个别字段）。/ Preset name: apply every persona field the preset declares.'
           },
           style: { type: 'string', enum: STYLE_VALUES, description: '回复风格和语调。/ Reply style & tone.' },
-          language: { type: 'string', enum: LANGUAGE_VALUES, description: '输出语言：zh=简体中文，en=English，ru=русский，ja=日本語。/ Output language.' },
+          language: { type: 'string', enum: LANGUAGE_VALUES, description: '输出语言：zh / en / ru / ja / es / fr / de / pt。/ Output language: 8 languages.' },
           headingLists: { type: 'string', enum: TRAIT_VALUES, description: '特质·标题和列表。/ Headings & lists.' },
           emoji: { type: 'string', enum: TRAIT_VALUES, description: '特质·表情符号。/ Emoji usage.' },
           tables: { type: 'string', enum: TRAIT_VALUES, description: '特质·表格。/ Table usage.' },
