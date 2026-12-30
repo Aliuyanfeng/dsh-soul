@@ -27,7 +27,7 @@ import { findHookOrderViolations } from './lib/hook-order.mjs'
 
 // 基线运行应跑出的断言数。本脚本没有环境相关跳过（客户端源码与 Node 都在），
 // 所以链里的 `--strict` 对它无额外语义；数字由下面的 assertCount 守住。
-const EXPECTED_ASSERTIONS = 139
+const EXPECTED_ASSERTIONS = 140
 
 // 内置的界面语言词典（按书写顺序）。这是加语言时唯一需要手改的清单：
 // 少写一门，C134 就不会检查它；多写一门而没有对应词典，C134 会直接报「找不到词典」。
@@ -6515,7 +6515,7 @@ assert.match(body, /setInterval\(refresh, 2000\)/, '必须有兜底轮询')
     const zh = dicts.zh
     const ja = dicts.ja
     const keys = Object.keys(zh)
-    assert.equal(keys.length, 464, '中文词典的键数变了：新键要同步到每门语言并更新这里的基线')
+    assert.equal(keys.length, 468, '中文词典的键数变了：新键要同步到每门语言并更新这里的基线')
 
     // 键集与键序：顺序一致不是洁癖 —— 顺序对齐时 review diff 才能一眼看出「少了一条」。
     for (const name of EXPECTED_DICT_LOCALES.filter((locale) => locale !== 'zh')) {
@@ -7345,6 +7345,32 @@ assert.match(body, /setInterval\(refresh, 2000\)/, '必须有兜底轮询')
     assert.equal(red[0].props.role, 'alert')
     assert.ok(textOf(red[0]).startsWith(zh['transfer.failed'].split('{reason}')[0]), `红字文案：${textOf(red[0])}`)
     assert.equal(findAll(box, (n) => n.props && n.props.className === 'soul-saved-notice').length, 0, '失败必须压过旧的成功绿字')
+  })
+
+  await check('C146 总览会话行按字段级来源点名覆盖层（工作区 / 目录 / 本会话）', async () => {
+    const world = await boot({}, personaFixture(), { locale: 'zh' })
+    world.routes['/api/soul/overview'] = () => ({
+      ok: true,
+      globalPersona: null,
+      enabled: true,
+      personas: { builtin: [], custom: [] },
+      workspaces: [{ workspaceId: 'ws-1', path: 'D:\\proj', persona: null, sessionCount: 1, lastActiveAt: Date.now() }],
+      sessions: [{
+        id: 'sess-1', cwd: 'D:\\proj', workspaceId: 'ws-1', persona: '极简主义者',
+        hasOverride: true, blank: false, title: '示例会话',
+        provenance: { style: 'workspace', warmth: 'session', enthusiasm: 'global' }
+      }]
+    })
+    const element = overviewElement(world, world.dicts.zh)
+    let tree = await world.runtime.settle(element)
+    for (let i = 0; i < 8; i++) await new Promise(r => drainTick(r))
+    tree = await world.runtime.settle(element)
+    assert.ok(findAllByClass(tree, 'soul-ov-ws').length > 0, '应列出工作区')
+    const chips = findAllByClass(tree, 'soul-ov-source-chip').map(textOf)
+    assert.deepEqual(chips,
+      ['回复风格和语调 ← 工作区覆盖', '亲切程度 ← 本会话覆盖'],
+      `只列非全局字段，字段名复用变更记录标签；实际 ${JSON.stringify(chips)}`)
+    assert.equal(findAllByClass(tree, 'soul-ov-session-sources').length, 1)
   })
 
 if (!assertCount('verify-client', passed, EXPECTED_ASSERTIONS)) process.exit(1)

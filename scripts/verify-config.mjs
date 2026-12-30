@@ -43,6 +43,7 @@ import {
   sanitizePersonaName
 } from '../lib/config.mjs'
 import { MAX_ENTRIES, auditFields } from '../lib/history.mjs'
+import { fieldProvenanceOf, primaryLayerOf } from '../lib/scope-provenance.mjs'
 import {
   BUILTIN_PERSONAS,
   builtinPersonaNames,
@@ -60,7 +61,7 @@ import { assertCount, skipNote } from './lib/skip-report.mjs'
 // 注意：本脚本没有环境相关的跳过分支（只读仓库内的文件与纯函数，不依赖浏览器 / DSH /
 // 平台能力），所以链里的 `--strict` 对它是空操作 —— 这是**事实描述**，不是缺陷。
 // 它的数字由这里的 assertCount 守住；需要 --strict 的是那些有跳过能力的脚本。
-const EXPECTED_ASSERTIONS = 191
+const EXPECTED_ASSERTIONS = 192
 
 // 契约侧对「特质 / 人格维度」的预期集合：新增一个特质时只需改这里，
 // 下面 7 处集合断言全部由它派生；另有一条独立断言把这份预期与
@@ -1057,6 +1058,37 @@ check('预设的保存与应用都只遍历 PERSONA_FIELDS 这一份白名单', 
     assert.equal(snapshot[1].includes(key), false, `快照不应涉及 ${key}`)
     assert.equal(pick[1].includes(key), false, `应用不应涉及 ${key}`)
   }
+})
+
+check('字段级生效来源：逐字段按真实合并的中间配置推导，优先级与装配一致', () => {
+  const base = { ...DEFAULT_CONFIG, style: 'professional', warmth: 'default', enthusiasm: 'default' }
+  const none = fieldProvenanceOf(base, {})
+  assert.equal(none.style, 'global')
+  assert.equal(none.warmth, 'global')
+  assert.equal(primaryLayerOf(none), 'global')
+
+  const ws = { ...base, style: 'efficient', warmth: 'more' }
+  const onlyWs = fieldProvenanceOf(base, { workspace: ws })
+  assert.equal(onlyWs.style, 'workspace')
+  assert.equal(onlyWs.warmth, 'workspace')
+  assert.equal(onlyWs.enthusiasm, 'global')
+  assert.equal(primaryLayerOf(onlyWs), 'workspace')
+
+  const dir = { ...base, style: 'casual' }
+  const onlyDir = fieldProvenanceOf(base, { directory: dir })
+  assert.equal(onlyDir.style, 'directory')
+  assert.equal(onlyDir.enthusiasm, 'global')
+  assert.equal(primaryLayerOf(onlyDir), 'directory')
+
+  const sess = { ...ws, warmth: 'less' }
+  const layered = fieldProvenanceOf(base, { workspace: ws, session: sess })
+  assert.equal(layered.style, 'workspace', '会话未改 style，仍归工作区')
+  assert.equal(layered.warmth, 'session', '会话改了 warmth，归会话')
+  assert.equal(layered.enthusiasm, 'global', '未覆盖的字段仍来自全局')
+  assert.equal(primaryLayerOf(layered), 'session')
+
+  const same = fieldProvenanceOf(base, { workspace: { ...base, style: 'professional' } })
+  assert.equal(same.style, 'global', '覆盖值与上层相同 ⇒ 不算该层改过，避免误报')
 })
 
 check('契约侧特质与维度集合与运行时配置一致（新增特质只需改契约常量 + 实现层）', () => {
@@ -5136,9 +5168,15 @@ check('工作区绑定只读视图：失效条目标注、sessions 走与会话�
   // 说假话（失效注释比没注释更误导人）。现在按四个入参钉死。
   assert.match(
     sessions,
-    /configForScope\(\s*config,\s*cwd,\s*workspaceId,\s*sessionOverridesOrNull\(id\)\s*\)\.config/,
+    /configForScope\(\s*config,\s*cwd,\s*workspaceId,\s*sessionOverridesOrNull\(id\)\s*\)/,
     '生效人设必须走 configForScope 的三层全链（与装配同一入口），少传一层就是少认一层'
   )
+  assert.match(sessions, /const effective = resolvedScope\.config/, '展示侧必须使用 configForScope 的返回值，不得另算一份')
+  assert.equal((sessions.match(/provenance: resolvedScope\.provenance/g) || []).length, 2,
+    '两个会话分支都要回报字段级来源，否则部分会话在界面上退化成「跟随上层」')
+  const scope = extractObject(indexSource, 'function configForScope')
+  assert.ok(scope !== '', '找不到 configForScope')
+  assert.match(scope, /fieldProvenanceOf\(base, \{/, '字段级来源必须由真实合并的中间配置推导，与装配同源')
   // 「没有 cwd」的分支同样要看工作区层：无目录 ≠ 无归属。它不再自己算人设，
   // 而是复用上面那次分层解析的结果 —— 下面的 0 处红线兜住这条。
   assert.match(

@@ -95,6 +95,12 @@ peerDependencies（DSH 在装载插件前校验，**比较对象是 DSH 运行�
 - 撤销导入时清掉随包落盘、且当前配置已不再引用的插画（同名预设被用户重建则保留），与 `v0.19.0`「撤销」承诺对齐。上传与导入共用 `writeUserArt` / `removeUserArt`，DELETE 路由同步复用。
 - `verify-transfer` 9 → 12 项：新增真实字节的导出/校验断言与「导出 → 导入落盘 → 同名不覆盖 → 撤销清图」HTTP 闭环。
 
+**字段级「生效来源」解释**
+- 三级作用域此前只能粗粒度地说「跟随上层 / 本会话覆盖」，答不出「`warmth=more` 到底是谁设的」。新增 `lib/scope-provenance.mjs`：`fieldProvenanceOf(base, steps)` 按 `configForScope` 每层合并后的**中间配置**逐字段比对，推导 `global / workspace / directory / session` 来源，`primaryLayerOf` 给出最高优先级的非全局层。来源由真实合并结果推导，与装配不可能漂移；覆盖值与上层相同则仍归上层，不误报。
+- `configForScope` 返回 `provenance`；`/api/soul/overview` 把它逐会话回报（无 cwd 分支同样带回），不改任何配置语义或写路径。
+- 侧栏总览会话行的来源标签由「跟随上层」细化到具体层；被覆盖的字段另起一行紧凑胶囊 `字段名 ← 来源层`（只列非全局字段，字段名复用变更记录标签）。八语词典各新增 4 个 `ov.source.*` / `ov.fieldSources` 键（464 → 468）。
+- 回归：`verify-config` 191 → 192（纯函数逐层优先级与同源推导）、`verify-client` 139 → 140（C146 真实渲染总览会话胶囊）、`DEBUGGING.md` 同步。
+
 ### v0.19.0（2026-12-29）
 
 本轮主题是**把「撤销」承诺补齐，并让预设库能换机、能分享**，同时新增两档特质；提示词生效通道不变，新增特质取默认档时编译结果逐字不变。

@@ -1434,6 +1434,9 @@ window.__ModuleLoader__.load({
       '.soul-ov-session-persona{font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary);flex:none;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '.soul-ov-session-src{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);flex:none}',
       '.soul-ov-session-src-override{color:var(--dsw-alias-brand-primary);font-weight:500}',
+      '.soul-ov-session-sources{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 6px;padding:0 8px 5px 26px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary)}',
+      '.soul-ov-session-sources-label{flex:none}',
+      '.soul-ov-source-chip{padding:0 6px;border:.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);white-space:nowrap}',
       // 预设库：只读名字胶囊
       '.soul-ov-lib{margin-top:8px}',
       '.soul-ov-lib-title{color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:16px;font-weight:500;margin-bottom:6px}',
@@ -2783,6 +2786,10 @@ window.__ModuleLoader__.load({
       'ov.sessionOverride': '本会话覆盖',
       'ov.sessionFollowWs': '跟随工作区',
       'ov.sessionFollowUpper': '跟随上层',
+      'ov.source.workspace': '工作区覆盖',
+      'ov.source.directory': '目录绑定',
+      'ov.source.global': '跟随全局',
+      'ov.fieldSources': '字段来源',
       'ov.untitledSession': '（未命名会话）',
       'ov.blankSession': '（空会话 · 未开始对话）',
       'ov.showBlank': '显示 {count} 个空会话',
@@ -3273,6 +3280,10 @@ window.__ModuleLoader__.load({
       'ov.sessionOverride': 'Session override',
       'ov.sessionFollowWs': 'Follows workspace',
       'ov.sessionFollowUpper': 'Follows upper scope',
+      'ov.source.workspace': 'Workspace override',
+      'ov.source.directory': 'Directory binding',
+      'ov.source.global': 'Follows global',
+      'ov.fieldSources': 'Field sources',
       'ov.untitledSession': '(untitled session)',
       'ov.blankSession': '(empty session · no conversation yet)',
       'ov.showBlank': 'Show {count} empty sessions',
@@ -3747,6 +3758,10 @@ window.__ModuleLoader__.load({
       'ov.sessionOverride': 'Переопределение сессии',
       'ov.sessionFollowWs': 'Следует рабочей области',
       'ov.sessionFollowUpper': 'Следует вышестоящему уровню',
+      'ov.source.workspace': 'Переопределение рабочей области',
+      'ov.source.directory': 'Привязка каталога',
+      'ov.source.global': 'Следует глобальным',
+      'ov.fieldSources': 'Источники полей',
       'ov.untitledSession': '(сессия без названия)',
       'ov.blankSession': '(пустая сессия · диалог ещё не начат)',
       'ov.showBlank': 'Показать пустых сессий: {count}',
@@ -4244,6 +4259,10 @@ window.__ModuleLoader__.load({
       'ov.sessionOverride': 'このセッションの上書き',
       'ov.sessionFollowWs': 'ワークスペースに従う',
       'ov.sessionFollowUpper': '上位の設定に従う',
+      'ov.source.workspace': 'ワークスペースの上書き',
+      'ov.source.directory': 'ディレクトリ束縛',
+      'ov.source.global': 'グローバルに従う',
+      'ov.fieldSources': '項目の出典',
       'ov.untitledSession': '（名前のないセッション）',
       'ov.blankSession': '（空のセッション · 会話未開始）',
       'ov.showBlank': '空のセッション {count} 件を表示',
@@ -4740,6 +4759,10 @@ window.__ModuleLoader__.load({
       'ov.sessionOverride': 'Sustitución de esta sesión',
       'ov.sessionFollowWs': 'Seguir el espacio de trabajo',
       'ov.sessionFollowUpper': 'Seguir la configuración superior',
+      'ov.source.workspace': 'Sustitución del espacio de trabajo',
+      'ov.source.directory': 'Vinculación de directorio',
+      'ov.source.global': 'Sigue la configuración global',
+      'ov.fieldSources': 'Origen de los campos',
       'ov.untitledSession': '(sesión sin título)',
       'ov.blankSession': '(sesión vacía · sin conversación)',
       'ov.showBlank': 'Mostrar {count} sesiones vacías',
@@ -5236,6 +5259,10 @@ window.__ModuleLoader__.load({
       'ov.sessionOverride': 'Remplacement de cette session',
       'ov.sessionFollowWs': 'Suivre l’espace de travail',
       'ov.sessionFollowUpper': 'Suivre la configuration supérieure',
+      'ov.source.workspace': 'Surcharge de l’espace de travail',
+      'ov.source.directory': 'Liaison de dossier',
+      'ov.source.global': 'Suit la configuration globale',
+      'ov.fieldSources': 'Origine des champs',
       'ov.untitledSession': '(session sans titre)',
       'ov.blankSession': '(session vide · sans conversation)',
       'ov.showBlank': 'Afficher {count} sessions vides',
@@ -5732,6 +5759,10 @@ window.__ModuleLoader__.load({
       'ov.sessionOverride': 'Überschreibung dieser Sitzung',
       'ov.sessionFollowWs': 'Arbeitsbereich folgen',
       'ov.sessionFollowUpper': 'Übergeordneter Konfiguration folgen',
+      'ov.source.workspace': 'Arbeitsbereich-Überschreibung',
+      'ov.source.directory': 'Verzeichnisbindung',
+      'ov.source.global': 'Folgt globalen Einstellungen',
+      'ov.fieldSources': 'Feldquellen',
       'ov.untitledSession': '(Sitzung ohne Titel)',
       'ov.blankSession': '(leere Sitzung · kein Gespräch)',
       'ov.showBlank': '{count} leere Sitzungen anzeigen',
@@ -6228,6 +6259,10 @@ window.__ModuleLoader__.load({
       'ov.sessionOverride': 'Substituição desta sessão',
       'ov.sessionFollowWs': 'Seguir o espaço de trabalho',
       'ov.sessionFollowUpper': 'Seguir a configuração superior',
+      'ov.source.workspace': 'Substituição do espaço de trabalho',
+      'ov.source.directory': 'Vinculação de diretório',
+      'ov.source.global': 'Segue o global',
+      'ov.fieldSources': 'Origem dos campos',
       'ov.untitledSession': '(sessão sem título)',
       'ov.blankSession': '(sessão vazia · sem conversa)',
       'ov.showBlank': 'Mostrar {count} sessões vazias',
@@ -9641,10 +9676,24 @@ window.__ModuleLoader__.load({
         return e('div', { className: 'soul-ov-sessions' },
           shown.map((s) => {
             const hasOverride = s.hasOverride === true
-            // 来源如实说明：有覆盖就是「本会话覆盖」；否则只说到「跟随上层」，
-            // 不去断言是工作区还是全局 —— 会话的解析还会受目录绑定影响，
-            // 断言错了比不说更糟。
-            const sourceText = hasOverride ? t('ov.sessionOverride') : t('ov.sessionFollowUpper')
+            // 字段级来源：服务端按相邻层中间配置逐字段比对得出，与真实装配同源。
+            // 有覆盖先看会话层，否则按最高优先级的非全局层如实点名；provenance 缺席时
+            // 退回「跟随上层」，不猜是工作区还是全局。
+            const provenance = s.provenance && typeof s.provenance === 'object' ? s.provenance : null
+            let primaryLayer = 'global'
+            if (provenance) {
+              for (const layer of ['session', 'workspace', 'directory']) {
+                if (Object.values(provenance).includes(layer)) { primaryLayer = layer; break }
+              }
+            }
+            const sourceText = hasOverride
+              ? t('ov.sessionOverride')
+              : (primaryLayer === 'global'
+                  ? t('ov.sessionFollowUpper')
+                  : t(`ov.source.${primaryLayer}`))
+            const fieldSources = provenance
+              ? Object.entries(provenance).filter(([, layer]) => layer !== 'global')
+              : []
             const id = typeof s.id === 'string' ? s.id : ''
             // 显示**会话标题**（宿主的折叠标题），不是 id —— id 是一串 UUID，
             // 对用户没有意义。标题缺席时退回短 id，至少还能认出来。
@@ -9677,31 +9726,41 @@ window.__ModuleLoader__.load({
             // 比完全不给反馈更糟。服务缺席时（拿不到 uiWorkspace）退回纯展示，
             // 且**不给**可点样式：不给「点不动的按钮」。
             const openable = canOpenSession
-            return e('div', {
-              className: openable ? 'soul-ov-session soul-ov-session-openable' : 'soul-ov-session',
-              key: `sess-${id}`,
-              title: openable ? t('ov.openSessionTitle') : id,
-              // 键盘可达：div 需要显式声明按钮语义，并自己处理 Enter / Space
-              ...(openable ? {
-                role: 'button',
-                tabIndex: 0,
-                onClick: () => openSessionOf(id),
-                onKeyDown: (ev) => {
-                  if (ev.key === 'Enter' || ev.key === ' ') {
-                    ev.preventDefault()
-                    openSessionOf(id)
+            const layerLabel = (layer) => t(layer === 'session' ? 'ov.sessionOverride' : `ov.source.${layer}`)
+            return e('div', { className: 'soul-ov-session-wrap', key: `sess-${id}` },
+              e('div', {
+                className: openable ? 'soul-ov-session soul-ov-session-openable' : 'soul-ov-session',
+                title: openable ? t('ov.openSessionTitle') : id,
+                // 键盘可达：div 需要显式声明按钮语义，并自己处理 Enter / Space
+                ...(openable ? {
+                  role: 'button',
+                  tabIndex: 0,
+                  onClick: () => openSessionOf(id),
+                  onKeyDown: (ev) => {
+                    if (ev.key === 'Enter' || ev.key === ' ') {
+                      ev.preventDefault()
+                      openSessionOf(id)
+                    }
                   }
-                }
-              } : {})
-            },
-              e('span', { className: hasOverride ? 'soul-ov-dot soul-ov-dot-override' : 'soul-ov-dot' }),
-              e('span', { className: 'soul-ov-session-name' }, label),
-              s.persona && e('span', { className: 'soul-ov-session-persona' }, s.persona),
-              e('span', {
-                className: hasOverride
-                  ? 'soul-ov-session-src soul-ov-session-src-override'
-                  : 'soul-ov-session-src'
-              }, sourceText)
+                } : {})
+              },
+                e('span', { className: hasOverride ? 'soul-ov-dot soul-ov-dot-override' : 'soul-ov-dot' }),
+                e('span', { className: 'soul-ov-session-name' }, label),
+                s.persona && e('span', { className: 'soul-ov-session-persona' }, s.persona),
+                e('span', {
+                  className: hasOverride || primaryLayer !== 'global'
+                    ? 'soul-ov-session-src soul-ov-session-src-override'
+                    : 'soul-ov-session-src'
+                }, sourceText)
+              ),
+              // 仅列被覆盖的字段，避免一屏全是「跟随全局」的噪声；字段名复用变更记录标签。
+              fieldSources.length > 0 && e('div', { className: 'soul-ov-session-sources' },
+                e('span', { className: 'soul-ov-session-sources-label' }, t('ov.fieldSources')),
+                fieldSources.map(([field, layer]) => e('span', {
+                  key: `src-${field}`,
+                  className: 'soul-ov-source-chip'
+                }, `${t(HISTORY_FIELD_LABELS[field] || field)} ← ${layerLabel(layer)}`))
+              )
             )
           }),
           rest > 0 && e('div', { className: 'soul-ov-empty' }, t('ov.moreSessions', { count: rest })),

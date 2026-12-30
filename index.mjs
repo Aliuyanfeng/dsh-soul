@@ -167,6 +167,7 @@ import {
 import {
   findDuplicatePersonas, isBuiltinPersona, builtinPersonaNames, mergePersonas, personaMatches, resolvePersona, declaredPersonaKeys } from './lib/personas.mjs'
 import { MAX_EXPORT_BYTES, applyImportToConfig, exportPayload, validateImportPayload } from './lib/export-import.mjs'
+import { fieldProvenanceOf } from './lib/scope-provenance.mjs'
 import { configWriteRefusal, describeConfigFailure, moveAsideConfigFile, readConfigFile, writeConfigFile } from './lib/store.mjs'
 import {
   buildHistoryEntry,
@@ -1530,9 +1531,14 @@ function configForScope(base, cwd, workspaceId, sessionOverride) {
   let merged = base
   let source = 'global'
   let binding = null
+  // 每层的中间配置：字段级来源由相邻层比对得出，与真实合并结果同源。
+  let afterWorkspace = null
+  let afterDirectory = null
+  let afterSession = null
 
   if (workspaceOverride) {
     merged = mergeWorkspaceOverride(base, workspaceOverride)
+    afterWorkspace = merged
     source = 'workspace'
   } else {
     // ② 目录回退（0.8.1 语义）：索引没命中时，目录仍是可信信息。
@@ -1542,6 +1548,7 @@ function configForScope(base, cwd, workspaceId, sessionOverride) {
       if (persona) {
         const { patch } = sanitizeConfig(pickPersonaValues(persona))
         merged = { ...base, ...patch }
+        afterDirectory = merged
         source = 'directory'
         binding = resolved
       }
@@ -1552,10 +1559,16 @@ function configForScope(base, cwd, workspaceId, sessionOverride) {
   //    它盖的是**字段**，不是整份配置 —— 只改 style 的会话覆盖，其余字段仍来自上层。
   if (sessionOverride) {
     merged = mergeSessionOverride(merged, sessionOverride)
+    afterSession = merged
     source = 'session'
   }
 
-  return { config: merged, source, workspaceId: workspaceId || null, binding }
+  const provenance = fieldProvenanceOf(base, {
+    workspace: afterWorkspace,
+    directory: afterDirectory,
+    session: afterSession
+  })
+  return { config: merged, source, workspaceId: workspaceId || null, binding, provenance }
 }
 
 // ==================== 排队：让子代理「出生即带人设」（0.13.0）====================
@@ -3874,7 +3887,8 @@ function describeActiveSessions(ctx, config) {
     // 注释写着「与真实装配同一条路径」，而装配早已换成带工作区与会话层的版本：一句失效的
     // 注释比没有注释更糟，它会让人以为这个 bug 不存在。
     // 会话层走内存缓存：装配那边也是同步取的，冷启动首轮两边同样按上层走（一致比精确优先）。
-    const effective = configForScope(config, cwd, workspaceId, sessionOverridesOrNull(id)).config
+    const resolvedScope = configForScope(config, cwd, workspaceId, sessionOverridesOrNull(id))
+    const effective = resolvedScope.config
 
     if (!cwd) {
       // cwd 缺席是宿主允许的情况（会话没有工作目录）。必须如实说出来 ——
@@ -3885,7 +3899,8 @@ function describeActiveSessions(ctx, config) {
         workspaceId,
         persona: resolveActivePersonaName(effective),
         binding: null,
-        shadowed: []
+        shadowed: [],
+        provenance: resolvedScope.provenance
       })
       continue
     }
@@ -3907,7 +3922,8 @@ function describeActiveSessions(ctx, config) {
       workspaceId,
       persona: resolveActivePersonaName(effective),
       binding,
-      shadowed: resolved ? resolved.shadowed : []
+      shadowed: resolved ? resolved.shadowed : [],
+      provenance: resolvedScope.provenance
     })
   }
 
