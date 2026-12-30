@@ -207,7 +207,7 @@ curl.exe -s "http://127.0.0.1:3080/plugins/soul/client.js" | Select-String "soul
 
 | 层 | 脚本 | 声明断言数 | 会不会跳过 |
 | --- | --- | --- | --- |
-| 纯函数 / 契约 | `verify-config` | 195 | 不整脚本跳过；本机未装宿主包时个别项 `skipNote`（`--strict` 下判失败） |
+| 纯函数 / 契约 | `verify-config` | 196 | 不整脚本跳过；本机未装宿主包时个别项 `skipNote`（`--strict` 下判失败） |
 | 持久化行为 | `verify-store` | 18 | 仅 1 项（平台不提供 inode 时） |
 | 持久化行为 | `verify-history` | 50 | 否 |
 | 纯函数（目录绑定） | `verify-bindings` | 48 | 否 |
@@ -220,7 +220,7 @@ curl.exe -s "http://127.0.0.1:3080/plugins/soul/client.js" | Select-String "soul
 | 引用来源契约 | `verify-quote-binding-source` | 5 | 否 |
 | 引用投递 | `verify-quote-delivery` | 8 | 否 |
 | 侧栏可见性 | `verify-sidebar-visibility` | 16 | 否 |
-| 客户端行为 | `verify-client` | 147 | 否 |
+| 客户端行为 | `verify-client` | 149 | 否 |
 | 端到端（提示词双通道、变更记录、工作区绑定与三级作用域真挂载） | `verify-e2e-prompt` | 156 | 不整脚本跳过；建不了 junction / symlink 时 W11–W13 合并按 `skipNote` 少跑 1 项 |
 | 预设包导入导出 | `verify-transfer` | 12 | 否 |
 | 宿主实现 | `verify-live-prompt` | 20 | 定位不到 DSH 时整脚本跳过 |
@@ -229,7 +229,7 @@ curl.exe -s "http://127.0.0.1:3080/plugins/soul/client.js" | Select-String "soul
 | 渲染层 | `verify-trail` | 11 | 起不来浏览器时整脚本跳过 |
 | 渲染层 | `verify-nav-icon` | 16（含判断力自检） | 同上 |
 
-合计 **829 项**名义断言（其中 `verify-live-prompt` 20、`verify-compat` 10、`verify-trail` 11、`verify-nav-icon` 16 共 57 项可能整脚本跳过）。
+合计 **832 项**名义断言（其中 `verify-live-prompt` 20、`verify-compat` 10、`verify-trail` 11、`verify-nav-icon` 16 共 57 项可能整脚本跳过）。
 
 也可以单跑一层：`npm run verify:config` / `verify:store` / `verify:history` / `verify:transfer` / `verify:bindings` / `verify:scope` / `verify:session-scope` / `verify:client` / `verify:e2e` / `verify:host` / `verify:compat` / `verify:trail` / `verify:nav-icon` / `verify:art`（其余脚本可直接 `node scripts/verify-<名>.mjs`）。
 
@@ -245,7 +245,7 @@ curl.exe -s "http://127.0.0.1:3080/plugins/soul/client.js" | Select-String "soul
 
 `verify-trail` / `verify-nav-icon` 覆盖的是**渲染层**（DOM 里的 SVG），而设置页的**交互行为**此前只有「源文本契约」——即断言 `client/index.mjs` 里出现了某段写法。那种断言证明不了运行时真的走了那条分支：把 `if (!payload)` 改成常量、或让 `resetConfig` 永不返回 `undefined`，源码看起来依然正确。
 
-`verify-client` 把**真实的 `client/index.mjs` 原样载入**（不复制、不裁剪），在纯 Node 里用一小撮 React 垫片 + 假 `window` / `document` / `fetch` / 定时器跑真实的 `apply(ctx)`，然后**像用户一样点按钮**，断言**用户实际会看到的那句提示**。147 项检查覆盖 0.7.1 以来的历史回归，以及「变更记录」「人设预设」「导入导出」等交互：
+`verify-client` 把**真实的 `client/index.mjs` 原样载入**（不复制、不裁剪），在纯 Node 里用一小撮 React 垫片 + 假 `window` / `document` / `fetch` / 定时器跑真实的 `apply(ctx)`，然后**像用户一样点按钮**，断言**用户实际会看到的那句提示**。149 项检查覆盖 0.7.1 以来的历史回归，以及「变更记录」「人设预设」「导入导出」等交互：
 
 | 用例 | 守的是什么 |
 | --- | --- |
@@ -272,6 +272,8 @@ curl.exe -s "http://127.0.0.1:3080/plugins/soul/client.js" | Select-String "soul
 | C151 | 危险按钮 armed 态全站唯一规范（8 个 `-armed` 类共用实心红底 + 反色字 + hover 提亮，不再留局部浅红底规则），且清空记录/撤销/解绑/会话清理/总览清理/删除预设的二次确认统一 5s 自动解除 |
 | C152 | 变更记录筛选下拉按服务端筛选前 `facets` 收敛到实际出现过的来源/动作，不摆 0 条选项；筛选后 facets 仍保留其它可切值 |
 | C153 | 总览面板已打开时详情页隐藏「打开人设总览」入口区块，关闭后随 `panelInfo` 订阅恢复 |
+| C154 | 五处「应用人设」按钮统一为「使用（作用域）」口径，八语都带作用域副标 |
+| C155 | 设置页折叠标题就地标明两套保存模型：「关于你 / 特质」标「需点保存」、「交互与界面」标「即时生效」，折叠态也可见 |
 | C29–C33 | 工作区绑定（0.8.1-d）：不展开不发请求、展开才拉一次 / 当前目录卡区分「直接绑定」与「继承自上级」且只高亮生效链上的行 / 点选与手输填同一字段、空目录不发请求、成功后清空输入并提示、`uiWorkspace` 缺席时降级为手输 / 点选失败后不再给按钮并把文案换成「请手动粘贴」、解绑走内联二次确认 / `uiWorkspace` 走动态 `inject`、静态依赖表不得含它 |
 | C34 | 保留条数归位：变更记录区块里有它（四档、初始值来自配置）、改一次只发**这一个字段**并当场出绿字；设置页的每个分组里都不得再出现它 |
 | C35 | 「工作区绑定」分组在 0.8.0 前被撤下：逐个分组展开，标题与主体（`.soul-bindings`）都不得出现。**注意这条要喂一条真数据**——空态测不出问题，分组被加回来时两者文本可能都是空的 |

@@ -234,7 +234,7 @@ window.__ModuleLoader__.load({
       // 宿主全局审批策略（'ask' / 'never'，null = 还没读到）
       approvalPolicy: null,
       // 变更记录的只读筛选（source / action 各自为 'all' 或枚举值）；放进 store 是为了
-      // 让 2s 轮询带着同一筛选条件重拉，否则每次轮询都会把筛选结果覆盖回全量。
+      // 让挂载拉取、筛选切换、导出与失败重试共用同一条件，不各读各的。
       historyFilter: { source: 'all', action: 'all' },
       // 记录可能不完整的原因（读取窗口切掉、坏行、压实、写入失败），服务端给的原文
       historyWarning: null,
@@ -1292,6 +1292,8 @@ window.__ModuleLoader__.load({
       // 顶圆角补偿：容器不再裁剪，触发器的 hover 背景需自己贴合外层圆角
       // （半径为外层圆角减去 0.5px 边框）。展开时底边保持直角，与 body 的分隔线相接。
       '.soul-accordion-trigger{display:flex;align-items:center;width:100%;min-height:44px;gap:10px;padding:10px 14px;border:0;border-radius:calc(var(--dsw-radius-xl) - .5px) calc(var(--dsw-radius-xl) - .5px) 0 0;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;text-align:left;cursor:pointer;transition:background-color .15s ease}',
+      // 保存模型徽标：折叠时也看得见「需点保存 / 即时生效」，不让两套模型靠用户自己猜
+      '.soul-accordion-badge{flex:none;padding:0 6px;border:.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-xs);color:var(--dsw-alias-label-secondary);font-size:11px;line-height:16px;white-space:nowrap}',
       '.soul-accordion-trigger:hover{background:var(--dsw-alias-interactive-bg-hover)}',
       '.soul-accordion-title{flex:0 0 auto;font-size:14px;font-weight:500;line-height:22px}',
       '.soul-accordion-summary{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-tertiary);font-size:12px;font-weight:400;line-height:18px}',
@@ -1373,11 +1375,6 @@ window.__ModuleLoader__.load({
       '.soul-quick-toggle[data-failed="true"] .soul-quick-toggle-dot{background:var(--dsw-alias-state-error-primary);animation:none}',
       '@keyframes soul-status-pulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--dsw-alias-state-success-primary) 35%,transparent);opacity:.75}50%{box-shadow:0 0 0 4px color-mix(in srgb,var(--dsw-alias-state-success-primary) 0%,transparent);opacity:1}}',
       '@media (prefers-reduced-motion:reduce){.soul-quick-toggle[data-enabled="true"] .soul-quick-toggle-dot{animation:none}}',
-      // 快捷开关里追加的人设名（B）：同样单行省略，避免把底栏撑宽
-      '.soul-quick-toggle-name{min-width:0;opacity:.85;overflow-wrap:anywhere}',
-      // 来源层级标签（全局 / 工作区 / 本会话覆盖）：次要色小字，与人设名分开 ——
-      // 它是注解不是主信息。max-width 限制它别把人设名挤掉。
-      '.soul-quick-toggle-scope{flex:none;color:var(--dsw-alias-label-tertiary);font-size:10px;line-height:14px;overflow-wrap:anywhere}',
       // 待确认提议卡：审批通道缺席时替代手敲 /soul confirm，只在有提议时出现
       '.soul-proposal{display:flex;flex-direction:column;gap:6px;max-width:min(100%,32em);padding:8px 10px;border:.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-settings-card-fill);font-size:12px;line-height:18px;color:var(--dsw-alias-label-primary)}',
       '.soul-proposal-head{display:flex;align-items:center;gap:8px;font-weight:600}',
@@ -1558,8 +1555,8 @@ window.__ModuleLoader__.load({
       // 只给读屏的文本
       '.soul-ov-visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}',
       // 就地改绑：预设胶囊列表，缩进到工作区名下方
-      // 「切换」按钮：卡片标题右侧的次要操作，hover 才明显
-      // 「切换」按钮：完全对齐宿主 Button 的 `sm + outline` 变体。
+      // 「使用（全局）▾」按钮：卡片标题右侧的次要操作，hover 才明显
+      // 「使用（全局）▾」按钮：完全对齐宿主 Button 的 `sm + outline` 变体。
       //
       // 规格取自宿主 Button.module.css（hash `_1rv3m_`）：
       //   基础  border:none; border-radius:radius-md; font-size:14px; line-height:22px;
@@ -1916,7 +1913,7 @@ window.__ModuleLoader__.load({
       // 主按钮：走主题的主按钮色族（brand 底 + 反色前景）。
       // 为什么不再沿用「对齐宿主 linkButton」的 28px 透明底：那是**列表行**里的
       // 文字按钮规格，而卡牌的主操作需要更强的视觉权重（样张里也是实心主色按钮）。
-      // 「用这个」：宿主 Button 的 **md + primary** 变体。
+      // 「使用（本会话）」：宿主 Button 的 **md + primary** 变体。
       //
       // 原先字号 13px / 字重 600 / 行高 20px，而宿主 md 是 14px / 继承 / 22px。
       // 关键问题不在「是否标准」，而在它**与同行的「取消本会话的临时人设」**
@@ -2126,7 +2123,7 @@ window.__ModuleLoader__.load({
       // 高度与圆角必须一致 —— 否则同一行里一高一低。
       // .soul-session-chip 现在**只服务工作区页的预设胶囊**（多选项，sm 语义）。
       // 「取消本会话的临时人设」已改用独立的 .soul-session-clear（md + outline），
-      // 因为它要与同行的「用这个」(md + primary) 配对 —— 尺寸需求不同，不能共用。
+      // 因为它要与同行的「使用（本会话）」(md + primary) 配对 —— 尺寸需求不同，不能共用。
       // 预设胶囊：宿主 Button 的 **sm + outline** 变体。
       //
       // 原实现是「36px 高度（md）+ 12px 字号（sm）」—— 宿主没有这种组合，
@@ -2151,7 +2148,7 @@ window.__ModuleLoader__.load({
       //
       // 为什么单独一个类而不是复用 .soul-session-chip —— 那个类还被工作区页的
       // 预设胶囊复用（多个并排的小选项）。两者尺寸需求本就不同：
-      //   本按钮与「用这个」(md + primary) 并排 → 必须同为 md（36px / 14px）
+      //   本按钮与「使用（本会话）」(md + primary) 并排 → 必须同为 md（36px / 14px）
       //   预设胶囊是一组小选项            → 应走 sm
       // 共用类名会导致「改一个坏另一个」，所以拆开。
       //
@@ -2285,7 +2282,7 @@ window.__ModuleLoader__.load({
       '.soul-ws-action:active:not(:disabled){background:var(--dsw-alias-interactive-bg-active)}',
       '.soul-ws-action:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}',
       '.soul-ws-action:disabled{cursor:not-allowed;opacity:.4}',
-      // 「绑定人设」是这一页的主操作：实心主色
+      // 「使用（工作区）」是这一页的主操作：实心主色
 
       // 真删按钮的 armed 态由样式表末尾的统一规范接管。
       // 内联展开的人设胶囊：占满整行，与卡片内容左对齐
@@ -2551,7 +2548,7 @@ window.__ModuleLoader__.load({
       'personas.dimDefault': '默认',
       'personas.noCustomInstructions': '这个人设没有额外的自定义指令',
       'personas.savePlaceholder': '预设名称（1-30 字符）',
-      'personas.use': '使用',
+      'personas.use': '使用（全局）',
       'personas.active': '使用中',
       'personas.delete': '删除',
       'personas.prev': '上一个预设',
@@ -2622,7 +2619,7 @@ window.__ModuleLoader__.load({
       'bindings.choose': '选择目录…',
       'bindings.manualLabel': '目录路径',
       'bindings.manualPlaceholder': '粘贴一个绝对路径，例如 D:\\项目A',
-      'bindings.bindDir': '绑定',
+      'bindings.bindDir': '使用（目录）',
       // 结果提示：就地在分组内显示绿字/红字（与变更记录同款，不用 toast）
       'bindings.needDir': '先填一个目录，或者点「选择目录…」。',
       'bindings.bound': '已绑定：{dir} → {name}',
@@ -2680,7 +2677,7 @@ window.__ModuleLoader__.load({
       // 设置页预设行的作用域标注：设置页没有会话上下文，写的是**全局**
       'personas.scopeGlobal': '全局',
       // 卡面按钮：与设置页「使用 / 使用中」同一套语义，只是措辞更贴会话语境
-      'session.useCard': '用这个',
+      'session.useCard': '使用（本会话）',
       'session.pickHint': '点左侧任意一张卡，在这里查看它的完整人设。',
       'session.chipInUse': '使用中',
       // —— 工作区人设（详情页，0.9.0-e）——
@@ -2688,7 +2685,7 @@ window.__ModuleLoader__.load({
       'workspaces.count': '{bound} / {total} 已绑定',
       'workspaces.hint': '工作区里的人设只作用于该工作区下的会话；未绑定的回落全局配置。',
       'workspaces.unbound': '未绑定',
-      'workspaces.bind': '绑定人设',
+      'workspaces.bind': '使用（工作区）',
       'workspaces.rebind': '改绑',
       'workspaces.unbind': '解除绑定',
       'workspaces.unbindArmed': '确认解除？',
@@ -2863,6 +2860,8 @@ window.__ModuleLoader__.load({
       'notice.savedTraits': '「特质」已保存。',
       'group.advanced': '高级选项',
       'hint.immediateApply': '这一组的改动即时生效，不需要再点保存。',
+      'hint.needsSave': '需点保存',
+      'hint.immediate': '即时生效',
       'hint.reset': '把全部人设与界面字段一次性恢复默认值，立即写入。',
       'reset.confirmTitle': '重置为默认值？',
       'reset.confirmBody': '关于你、特质、交互与界面的所有设置都会回到默认值。',
@@ -2901,7 +2900,7 @@ window.__ModuleLoader__.load({
       'ov.fix': '修复',
       'ov.fixTitle': '选择一个人设重新绑定',
       'ov.rebindPick': '改绑到：',
-      'ov.switch': '切换 ▾',
+      'ov.switch': '使用（全局）▾',
       'ov.switchClose': '收起 ▴',
       'ov.switchTitle': '换一个全局人设',
       'ov.switchPick': '切换为：',
@@ -3104,7 +3103,7 @@ window.__ModuleLoader__.load({
       'personas.dimDefault': 'Default',
       'personas.noCustomInstructions': 'This persona adds no custom instructions',
       'personas.savePlaceholder': 'Persona name (1-30 chars)',
-      'personas.use': 'Use',
+      'personas.use': 'Use (global)',
       'personas.active': 'Active',
       'personas.delete': 'Delete',
       'personas.prev': 'Previous persona',
@@ -3169,7 +3168,7 @@ window.__ModuleLoader__.load({
       'bindings.choose': 'Choose directory…',
       'bindings.manualLabel': 'Directory path',
       'bindings.manualPlaceholder': 'Paste an absolute path, e.g. D:\\project-a',
-      'bindings.bindDir': 'Bind',
+      'bindings.bindDir': 'Use (directory)',
       'bindings.needDir': 'Enter a directory first, or use "Choose directory…".',
       'bindings.bound': 'Bound: {dir} → {name}',
       'bindings.unbound': 'Unbound: {dir}',
@@ -3220,14 +3219,14 @@ window.__ModuleLoader__.load({
       'quick.scopeGlobal': 'global config',
       'quick.scopeUnknown': 'session state unknown',
       'personas.scopeGlobal': 'Global',
-      'session.useCard': 'Use this',
+      'session.useCard': 'Use (this session)',
       'session.pickHint': 'Pick a card on the left to see its full persona here.',
       'session.chipInUse': 'In use',
       'workspaces.title': 'Workspace personas',
       'workspaces.count': '{bound} / {total} bound',
       'workspaces.hint': 'A workspace persona applies only to sessions opened in that workspace; unbound workspaces fall back to the global config.',
       'workspaces.unbound': 'Not bound',
-      'workspaces.bind': 'Bind persona',
+      'workspaces.bind': 'Use (workspace)',
       'workspaces.rebind': 'Change',
       'workspaces.unbind': 'Unbind',
       'workspaces.unbindArmed': 'Unbind?',
@@ -3392,6 +3391,8 @@ window.__ModuleLoader__.load({
       'notice.savedTraits': 'Traits saved.',
       'group.advanced': 'Advanced',
       'hint.immediateApply': 'Changes in this group apply immediately - no save needed.',
+      'hint.needsSave': 'Save needed',
+      'hint.immediate': 'Applies immediately',
       'hint.reset': 'Restore every persona and UI field to its default, written immediately.',
       'reset.confirmTitle': 'Reset to defaults?',
       'reset.confirmBody': 'About-you, traits and interaction settings all return to their defaults.',
@@ -3428,7 +3429,7 @@ window.__ModuleLoader__.load({
       'ov.fix': 'Fix',
       'ov.fixTitle': 'Pick a persona to rebind',
       'ov.rebindPick': 'Rebind to:',
-      'ov.switch': 'Switch ▾',
+      'ov.switch': 'Use (global) ▾',
       'ov.switchClose': 'Close ▴',
       'ov.switchTitle': 'Switch the global persona',
       'ov.switchPick': 'Switch to:',
@@ -3632,7 +3633,7 @@ window.__ModuleLoader__.load({
       'personas.dimDefault': 'По умолчанию',
       'personas.noCustomInstructions': 'Эта персона не добавляет своих инструкций',
       'personas.savePlaceholder': 'Имя персоны (1–30 символов)',
-      'personas.use': 'Применить',
+      'personas.use': 'Применить (глобально)',
       'personas.active': 'Используется',
       'personas.delete': 'Удалить',
       'personas.prev': 'Предыдущий пресет',
@@ -3694,7 +3695,7 @@ window.__ModuleLoader__.load({
       'bindings.choose': 'Выбрать каталог…',
       'bindings.manualLabel': 'Путь к каталогу',
       'bindings.manualPlaceholder': 'Вставьте абсолютный путь, например D:\\project-a',
-      'bindings.bindDir': 'Привязать',
+      'bindings.bindDir': 'Применить (каталог)',
       'bindings.needDir': 'Сначала укажите каталог или нажмите «Выбрать каталог…».',
       'bindings.bound': 'Привязано: {dir} → {name}',
       'bindings.unbound': 'Привязка снята: {dir}',
@@ -3745,14 +3746,14 @@ window.__ModuleLoader__.load({
       'quick.scopeGlobal': 'глобальная конфигурация',
       'quick.scopeUnknown': 'состояние сессии неизвестно',
       'personas.scopeGlobal': 'Глобальный',
-      'session.useCard': 'Использовать эту',
+      'session.useCard': 'Использовать (эта сессия)',
       'session.pickHint': 'Выберите карточку слева, чтобы увидеть здесь полную персону.',
       'session.chipInUse': 'Используется',
       'workspaces.title': 'Персоны рабочих областей',
       'workspaces.count': 'привязано {bound} из {total}',
       'workspaces.hint': 'Персона рабочей области действует только для сессий, открытых в этой рабочей области; непривязанные возвращаются к глобальной конфигурации.',
       'workspaces.unbound': 'Не привязано',
-      'workspaces.bind': 'Привязать персону',
+      'workspaces.bind': 'Применить (рабочая область)',
       'workspaces.rebind': 'Изменить',
       'workspaces.unbind': 'Снять привязку',
       'workspaces.unbindArmed': 'Снять привязку?',
@@ -3905,6 +3906,8 @@ window.__ModuleLoader__.load({
       'notice.savedTraits': 'Черты сохранены.',
       'group.advanced': 'Дополнительно',
       'hint.immediateApply': 'Изменения в этой группе применяются сразу — сохранение не нужно.',
+      'hint.needsSave': 'Требуется сохранение',
+      'hint.immediate': 'Применяется сразу',
       'hint.reset': 'Вернуть все настройки персоны и интерфейса к значениям по умолчанию; запись происходит сразу.',
       'reset.confirmTitle': 'Сбросить к значениям по умолчанию?',
       'reset.confirmBody': '«О вас», черты и настройки взаимодействия вернутся к значениям по умолчанию.',
@@ -3939,7 +3942,7 @@ window.__ModuleLoader__.load({
       'ov.fix': 'Исправить',
       'ov.fixTitle': 'Выберите персону для новой привязки',
       'ov.rebindPick': 'Перепривязать к:',
-      'ov.switch': 'Сменить ▾',
+      'ov.switch': 'Применить (глобально) ▾',
       'ov.switchClose': 'Закрыть ▴',
       'ov.switchTitle': 'Сменить глобальную персону',
       'ov.switchPick': 'Сменить на:',
@@ -4145,7 +4148,7 @@ window.__ModuleLoader__.load({
       'personas.dimDefault': 'デフォルト',
       'personas.noCustomInstructions': 'このペルソナには追加のカスタム指示がありません',
       'personas.savePlaceholder': 'プリセット名（1〜30 文字）',
-      'personas.use': '使う',
+      'personas.use': '使う（グローバル）',
       'personas.active': '使用中',
       'personas.delete': '削除',
       'personas.prev': '前のプリセット',
@@ -4211,7 +4214,7 @@ window.__ModuleLoader__.load({
       'bindings.choose': 'ディレクトリを選択…',
       'bindings.manualLabel': 'ディレクトリのパス',
       'bindings.manualPlaceholder': '絶対パスを貼り付けてください。例：D:\\プロジェクトA',
-      'bindings.bindDir': 'バインド',
+      'bindings.bindDir': '使う（ディレクトリ）',
       // 结果提示：就地在分组内显示绿字/红字（与变更记录同款，不用 toast）
       'bindings.needDir': 'ディレクトリを入力するか、「ディレクトリを選択…」を押してください。',
       'bindings.bound': 'バインドしました：{dir} → {name}',
@@ -4268,7 +4271,7 @@ window.__ModuleLoader__.load({
       // 设置页预设行的作用域标注：设置页没有会话上下文，写的是**全局**
       'personas.scopeGlobal': 'グローバル',
       // 卡面按钮：与设置页「使用 / 使用中」同一套语义，只是措辞更贴会话语境
-      'session.useCard': 'これを使う',
+      'session.useCard': 'これを使う（このセッション）',
       'session.pickHint': '左のカードをクリックすると、ここにそのペルソナの全体が表示されます。',
       'session.chipInUse': '使用中',
       // —— 工作区人设（详情页，0.9.0-e）——
@@ -4276,7 +4279,7 @@ window.__ModuleLoader__.load({
       'workspaces.count': '{bound} / {total} バインド済み',
       'workspaces.hint': 'ワークスペースのペルソナはそのワークスペースのセッションにだけ適用されます。バインドのないものはグローバル設定に従います。',
       'workspaces.unbound': '未バインド',
-      'workspaces.bind': 'ペルソナをバインド',
+      'workspaces.bind': '使う（ワークスペース）',
       'workspaces.rebind': 'バインドし直す',
       'workspaces.unbind': 'バインドを解除',
       'workspaces.unbindArmed': '解除しますか？',
@@ -4437,6 +4440,8 @@ window.__ModuleLoader__.load({
       'notice.savedTraits': '「特性」を保存しました。',
       'group.advanced': '詳細オプション',
       'hint.immediateApply': 'このグループの変更はすぐに反映されます。保存を押す必要はありません。',
+      'hint.needsSave': '保存が必要',
+      'hint.immediate': 'すぐ反映',
       'hint.reset': 'すべてのペルソナ項目と画面項目を一度にデフォルトへ戻し、すぐに書き込みます。',
       'reset.confirmTitle': 'デフォルトに戻しますか？',
       'reset.confirmBody': '「あなたについて」「特性」「操作と画面」の設定がすべてデフォルトに戻ります。',
@@ -4473,7 +4478,7 @@ window.__ModuleLoader__.load({
       'ov.fix': '修復',
       'ov.fixTitle': 'ペルソナを選んでバインドし直す',
       'ov.rebindPick': 'バインド先：',
-      'ov.switch': '切り替え ▾',
+      'ov.switch': '使う（グローバル）▾',
       'ov.switchClose': '閉じる ▴',
       'ov.switchTitle': 'グローバルペルソナを変更',
       'ov.switchPick': '切り替え先：',
@@ -4678,7 +4683,7 @@ window.__ModuleLoader__.load({
       'personas.dimDefault': 'Predeterminado',
       'personas.noCustomInstructions': 'Esta persona no tiene instrucciones personalizadas',
       'personas.savePlaceholder': 'Nombre del preajuste (1-30 caracteres)',
-      'personas.use': 'Usar',
+      'personas.use': 'Usar (global)',
       'personas.active': 'En uso',
       'personas.delete': 'Borrar',
       'personas.prev': 'Preajuste anterior',
@@ -4744,7 +4749,7 @@ window.__ModuleLoader__.load({
       'bindings.choose': 'Elegir directorio…',
       'bindings.manualLabel': 'Ruta del directorio',
       'bindings.manualPlaceholder': 'Pega una ruta absoluta, p. ej. D:\\proyecto-a',
-      'bindings.bindDir': 'Vincular',
+      'bindings.bindDir': 'Usar (directorio)',
       // 结果提示：就地在分组内显示绿字/红字（与变更记录同款，不用 toast）
       'bindings.needDir': 'Escribe un directorio o pulsa «Elegir directorio…».',
       'bindings.bound': 'Vinculado: {dir} → {name}',
@@ -4801,7 +4806,7 @@ window.__ModuleLoader__.load({
       // 设置页预设行的作用域标注：设置页没有会话上下文，写的是**全局**
       'personas.scopeGlobal': 'Global',
       // 卡面按钮：与设置页「使用 / 使用中」同一套语义，只是措辞更贴会话语境
-      'session.useCard': 'Usar esta',
+      'session.useCard': 'Usar (esta sesión)',
       'session.pickHint': 'Pulsa una tarjeta de la izquierda para ver aquí su persona completa.',
       'session.chipInUse': 'En uso',
       // —— 工作区人设（详情页，0.9.0-e）——
@@ -4809,7 +4814,7 @@ window.__ModuleLoader__.load({
       'workspaces.count': '{bound} / {total} vinculados',
       'workspaces.hint': 'La persona de un espacio de trabajo solo afecta a sus sesiones; las que no tienen vínculo usan la configuración global.',
       'workspaces.unbound': 'Sin vínculo',
-      'workspaces.bind': 'Vincular persona',
+      'workspaces.bind': 'Usar (espacio de trabajo)',
       'workspaces.rebind': 'Cambiar vínculo',
       'workspaces.unbind': 'Desvincular',
       'workspaces.unbindArmed': '¿Confirmar?',
@@ -4970,6 +4975,8 @@ window.__ModuleLoader__.load({
       'notice.savedTraits': '«Rasgos» guardados.',
       'group.advanced': 'Opciones avanzadas',
       'hint.immediateApply': 'Los cambios de este grupo se aplican al momento; no hace falta guardar.',
+      'hint.needsSave': 'Requiere guardar',
+      'hint.immediate': 'Se aplica al instante',
       'hint.reset': 'Restablece de una vez todos los campos de persona e interfaz a los valores predeterminados y los escribe de inmediato.',
       'reset.confirmTitle': '¿Restablecer los valores predeterminados?',
       'reset.confirmBody': 'Volverán a los valores predeterminados «Sobre ti», «Rasgos» e «Interacción e interfaz».',
@@ -5006,7 +5013,7 @@ window.__ModuleLoader__.load({
       'ov.fix': 'Reparar',
       'ov.fixTitle': 'Elige una persona para volver a vincular',
       'ov.rebindPick': 'Vincular a:',
-      'ov.switch': 'Cambiar ▾',
+      'ov.switch': 'Usar (global) ▾',
       'ov.switchClose': 'Cerrar ▴',
       'ov.switchTitle': 'Cambiar la persona global',
       'ov.switchPick': 'Cambiar a:',
@@ -5211,7 +5218,7 @@ window.__ModuleLoader__.load({
       'personas.dimDefault': 'Par défaut',
       'personas.noCustomInstructions': 'Cette persona n’a pas d’instructions personnalisées',
       'personas.savePlaceholder': 'Nom du préréglage (1-30 caractères)',
-      'personas.use': 'Utiliser',
+      'personas.use': 'Utiliser (global)',
       'personas.active': 'En cours',
       'personas.delete': 'Supprimer',
       'personas.prev': 'Préréglage précédent',
@@ -5277,7 +5284,7 @@ window.__ModuleLoader__.load({
       'bindings.choose': 'Choisir un répertoire…',
       'bindings.manualLabel': 'Chemin du répertoire',
       'bindings.manualPlaceholder': 'Colle un chemin absolu, par ex. D:\\projet-a',
-      'bindings.bindDir': 'Lier',
+      'bindings.bindDir': 'Utiliser (répertoire)',
       // 结果提示：就地在分组内显示绿字/红字（与变更记录同款，不用 toast）
       'bindings.needDir': 'Saisis un répertoire ou clique sur « Choisir un répertoire… ».',
       'bindings.bound': 'Liaison créée : {dir} → {name}',
@@ -5334,7 +5341,7 @@ window.__ModuleLoader__.load({
       // 设置页预设行的作用域标注：设置页没有会话上下文，写的是**全局**
       'personas.scopeGlobal': 'Global',
       // 卡面按钮：与设置页「使用 / 使用中」同一套语义，只是措辞更贴会话语境
-      'session.useCard': 'Utiliser celle-ci',
+      'session.useCard': 'Utiliser (cette session)',
       'session.pickHint': 'Clique sur une carte à gauche pour afficher ici sa persona complète.',
       'session.chipInUse': 'En cours',
       // —— 工作区人设（详情页，0.9.0-e）——
@@ -5342,7 +5349,7 @@ window.__ModuleLoader__.load({
       'workspaces.count': '{bound} / {total} liés',
       'workspaces.hint': 'La persona d’un espace de travail ne s’applique qu’à ses sessions ; celles sans liaison utilisent la configuration globale.',
       'workspaces.unbound': 'Sans liaison',
-      'workspaces.bind': 'Lier une persona',
+      'workspaces.bind': 'Utiliser (espace de travail)',
       'workspaces.rebind': 'Modifier la liaison',
       'workspaces.unbind': 'Délier',
       'workspaces.unbindArmed': 'Confirmer ?',
@@ -5503,6 +5510,8 @@ window.__ModuleLoader__.load({
       'notice.savedTraits': '« Traits » enregistrés.',
       'group.advanced': 'Options avancées',
       'hint.immediateApply': 'Les changements de ce groupe s’appliquent immédiatement ; inutile d’enregistrer.',
+      'hint.needsSave': 'Enregistrement requis',
+      'hint.immediate': 'Effet immédiat',
       'hint.reset': 'Rétablit d’un coup tous les champs de persona et d’interface aux valeurs par défaut, et les écrit aussitôt.',
       'reset.confirmTitle': 'Rétablir les valeurs par défaut ?',
       'reset.confirmBody': '« À propos de toi », « Traits » et « Interaction et interface » reviendront aux valeurs par défaut.',
@@ -5539,7 +5548,7 @@ window.__ModuleLoader__.load({
       'ov.fix': 'Réparer',
       'ov.fixTitle': 'Choisir une persona pour relier à nouveau',
       'ov.rebindPick': 'Lier à :',
-      'ov.switch': 'Changer ▾',
+      'ov.switch': 'Utiliser (global) ▾',
       'ov.switchClose': 'Fermer ▴',
       'ov.switchTitle': 'Changer la persona globale',
       'ov.switchPick': 'Changer pour :',
@@ -5744,7 +5753,7 @@ window.__ModuleLoader__.load({
       'personas.dimDefault': 'Standard',
       'personas.noCustomInstructions': 'Diese Persona hat keine zusätzlichen Anweisungen',
       'personas.savePlaceholder': 'Name der Voreinstellung (1-30 Zeichen)',
-      'personas.use': 'Verwenden',
+      'personas.use': 'Verwenden (global)',
       'personas.active': 'In Verwendung',
       'personas.delete': 'Löschen',
       'personas.prev': 'Vorherige Voreinstellung',
@@ -5810,7 +5819,7 @@ window.__ModuleLoader__.load({
       'bindings.choose': 'Verzeichnis wählen…',
       'bindings.manualLabel': 'Verzeichnispfad',
       'bindings.manualPlaceholder': 'Absoluten Pfad einfügen, z. B. D:\\projekt-a',
-      'bindings.bindDir': 'Verknüpfen',
+      'bindings.bindDir': 'Verwenden (Verzeichnis)',
       // 结果提示：就地在分组内显示绿字/红字（与变更记录同款，不用 toast）
       'bindings.needDir': 'Gib ein Verzeichnis ein oder klicke auf „Verzeichnis wählen…“.',
       'bindings.bound': 'Verknüpft: {dir} → {name}',
@@ -5867,7 +5876,7 @@ window.__ModuleLoader__.load({
       // 设置页预设行的作用域标注：设置页没有会话上下文，写的是**全局**
       'personas.scopeGlobal': 'Global',
       // 卡面按钮：与设置页「使用 / 使用中」同一套语义，只是措辞更贴会话语境
-      'session.useCard': 'Diese verwenden',
+      'session.useCard': 'Diese verwenden (Sitzung)',
       'session.pickHint': 'Klicke links auf eine Karte, um hier ihre vollständige Persona zu sehen.',
       'session.chipInUse': 'In Verwendung',
       // —— 工作区人设（详情页，0.9.0-e）——
@@ -5875,7 +5884,7 @@ window.__ModuleLoader__.load({
       'workspaces.count': '{bound} / {total} verknüpft',
       'workspaces.hint': 'Die Persona eines Arbeitsbereichs gilt nur für dessen Sitzungen; nicht verknüpfte folgen der globalen Konfiguration.',
       'workspaces.unbound': 'Nicht verknüpft',
-      'workspaces.bind': 'Persona verknüpfen',
+      'workspaces.bind': 'Verwenden (Arbeitsbereich)',
       'workspaces.rebind': 'Verknüpfung ändern',
       'workspaces.unbind': 'Verknüpfung lösen',
       'workspaces.unbindArmed': 'Bestätigen?',
@@ -6036,6 +6045,8 @@ window.__ModuleLoader__.load({
       'notice.savedTraits': '„Merkmale“ gespeichert.',
       'group.advanced': 'Erweiterte Optionen',
       'hint.immediateApply': 'Änderungen dieser Gruppe gelten sofort; Speichern ist nicht nötig.',
+      'hint.needsSave': 'Speichern nötig',
+      'hint.immediate': 'Sofort wirksam',
       'hint.reset': 'Setzt alle Persona- und Oberflächenfelder auf einmal auf die Standardwerte zurück und schreibt sie sofort.',
       'reset.confirmTitle': 'Auf Standardwerte zurücksetzen?',
       'reset.confirmBody': '„Über dich“, „Merkmale“ und „Interaktion und Oberfläche“ kehren zu den Standardwerten zurück.',
@@ -6072,7 +6083,7 @@ window.__ModuleLoader__.load({
       'ov.fix': 'Reparieren',
       'ov.fixTitle': 'Persona wählen und neu verknüpfen',
       'ov.rebindPick': 'Verknüpfen mit:',
-      'ov.switch': 'Wechseln ▾',
+      'ov.switch': 'Verwenden (global) ▾',
       'ov.switchClose': 'Schließen ▴',
       'ov.switchTitle': 'Globale Persona wechseln',
       'ov.switchPick': 'Wechseln zu:',
@@ -6277,7 +6288,7 @@ window.__ModuleLoader__.load({
       'personas.dimDefault': 'Padrão',
       'personas.noCustomInstructions': 'Esta persona não tem instruções personalizadas',
       'personas.savePlaceholder': 'Nome da predefinição (1-30 caracteres)',
-      'personas.use': 'Usar',
+      'personas.use': 'Usar (global)',
       'personas.active': 'Em uso',
       'personas.delete': 'Excluir',
       'personas.prev': 'Predefinição anterior',
@@ -6343,7 +6354,7 @@ window.__ModuleLoader__.load({
       'bindings.choose': 'Escolher diretório…',
       'bindings.manualLabel': 'Caminho do diretório',
       'bindings.manualPlaceholder': 'Cole um caminho absoluto, por ex. D:\\projeto-a',
-      'bindings.bindDir': 'Vincular',
+      'bindings.bindDir': 'Usar (diretório)',
       // 结果提示：就地在分组内显示绿字/红字（与变更记录同款，不用 toast）
       'bindings.needDir': 'Digite um diretório ou clique em “Escolher diretório…”.',
       'bindings.bound': 'Vinculado: {dir} → {name}',
@@ -6400,7 +6411,7 @@ window.__ModuleLoader__.load({
       // 设置页预设行的作用域标注：设置页没有会话上下文，写的是**全局**
       'personas.scopeGlobal': 'Global',
       // 卡面按钮：与设置页「使用 / 使用中」同一套语义，只是措辞更贴会话语境
-      'session.useCard': 'Usar esta',
+      'session.useCard': 'Usar (esta sessão)',
       'session.pickHint': 'Clique em um cartão à esquerda para ver aqui a persona completa.',
       'session.chipInUse': 'Em uso',
       // —— 工作区人设（详情页，0.9.0-e）——
@@ -6408,7 +6419,7 @@ window.__ModuleLoader__.load({
       'workspaces.count': '{bound} / {total} vinculados',
       'workspaces.hint': 'A persona de um espaço de trabalho vale apenas para as sessões dele; as sem vínculo seguem a configuração global.',
       'workspaces.unbound': 'Sem vínculo',
-      'workspaces.bind': 'Vincular persona',
+      'workspaces.bind': 'Usar (espaço de trabalho)',
       'workspaces.rebind': 'Alterar vínculo',
       'workspaces.unbind': 'Remover vínculo',
       'workspaces.unbindArmed': 'Confirmar?',
@@ -6569,6 +6580,8 @@ window.__ModuleLoader__.load({
       'notice.savedTraits': '“Características” salvas.',
       'group.advanced': 'Opções avançadas',
       'hint.immediateApply': 'As mudanças deste grupo valem na hora; não é preciso salvar.',
+      'hint.needsSave': 'Precisa salvar',
+      'hint.immediate': 'Aplicado na hora',
       'hint.reset': 'Restaura de uma vez todos os campos de persona e de interface para os padrões e os grava imediatamente.',
       'reset.confirmTitle': 'Restaurar os padrões?',
       'reset.confirmBody': '“Sobre você”, “Características” e “Interação e interface” voltarão aos padrões.',
@@ -6605,7 +6618,7 @@ window.__ModuleLoader__.load({
       'ov.fix': 'Reparar',
       'ov.fixTitle': 'Escolher uma persona para revincular',
       'ov.rebindPick': 'Vincular a:',
-      'ov.switch': 'Trocar ▾',
+      'ov.switch': 'Usar (global) ▾',
       'ov.switchClose': 'Fechar ▴',
       'ov.switchTitle': 'Trocar a persona global',
       'ov.switchPick': 'Trocar para:',
@@ -7088,7 +7101,7 @@ window.__ModuleLoader__.load({
     // 的东西。现在说明一律写进 body 里（能直接读的文字优先于 hover），
     // head 层随之取消 —— 触发器恢复成 section 的直接子元素。
     function SoulAccordion(props) {
-      const { id, title, summary, open, onToggle, children } = props
+      const { id, title, badge, summary, open, onToggle, children } = props
       return e('section', { className: `soul-accordion${open ? ' soul-accordion-open' : ''}` },
         e('button', {
           type: 'button',
@@ -7098,6 +7111,7 @@ window.__ModuleLoader__.load({
           onClick: onToggle
         },
           e('span', { className: 'soul-accordion-title' }, title),
+          badge && e('span', { className: 'soul-accordion-badge' }, badge),
           e('span', { className: 'soul-accordion-summary' }, summary),
           e('span', { className: 'soul-accordion-icon', 'aria-hidden': true }, open ? '−' : '+')
         ),
@@ -7742,7 +7756,7 @@ window.__ModuleLoader__.load({
       // 右栏详情正在展示哪一张卡（null = 还没选中）。
       //
       // 与「生效」是两件事：这个纯属浏览状态，点卡片只换详情、不改配置；
-      // 真正写配置的是详情面板里的「用这个」。初值在下面的 effect 里跟随生效项。
+      // 真正写配置的是详情面板里的「使用（本会话）」。初值在下面的 effect 里跟随生效项。
       const [selectedPersona, setSelectedPersona] = React.useState(null)
 
       // 刻意**不用** React.useCallback：本项目的客户端垫片（scripts/verify-client.mjs）
@@ -7854,7 +7868,7 @@ window.__ModuleLoader__.load({
         // 服务端回的 activePersona 是 null。此时若不兜底，选中态永远为 null ⇒
         // 右栏渲染成「点左侧任意一张卡」的空提示 ⇒ **一个按钮都没有**，
         // 用户看到的是「点了没反应」（其实连按钮都没画出来）。
-        // 兜底到第一个可用预设，右栏立刻有内容与「用这个」按钮。
+        // 兜底到第一个可用预设，右栏立刻有内容与「使用（本会话）」按钮。
         if (personaNames.length > 0) setSelectedPersona(personaNames[0])
         // selectedPersona 是「要不要跟随」的判据，必须进依赖；view / personaNames
         // 变化时重新评估。
@@ -8053,7 +8067,7 @@ window.__ModuleLoader__.load({
             }, t('session.clear'))
           ),
           // 作用范围说明：紧跟操作按钮 —— 它解释的正是上面那个按钮改的东西
-          // （「用这个」/「取消本会话的临时人设」都只作用于本会话）。
+          // （「使用（本会话）」/「取消本会话的临时人设」都只作用于本会话）。
           // 放在分栏最底部离使用场景太远，用户看不到。
           hasOverride && e('div', { className: 'soul-session-scope-hint' },
             t('session.overrideHint'))
@@ -12113,6 +12127,7 @@ window.__ModuleLoader__.load({
           e(SoulAccordion, {
             id: 'soul-about',
             title: t('group.aboutYou'),
+            badge: t('hint.needsSave'),
             summary: aboutSummary,
             open: openSection === 'about',
             onToggle: toggleSection('about')
@@ -12169,6 +12184,7 @@ window.__ModuleLoader__.load({
           e(SoulAccordion, {
             id: 'soul-traits',
             title: t('group.traits'),
+            badge: t('hint.needsSave'),
             summary: traitsSummary,
             open: openSection === 'traits',
             onToggle: toggleSection('traits')
@@ -12655,9 +12671,10 @@ window.__ModuleLoader__.load({
           // 「人设变更确认」这一个开关的状态，折叠时显示成一个没有主语的「未开启」——
           // 用户直接问「这是啥」。关于你 / 特质 / 人设预设那三组的摘要是「当前值」，
           // 有明确所指，可以留。
-          id: 'soul-tools',
+            id: 'soul-tools',
             title: t('group.tool'),
-              open: openSection === 'tools',
+            badge: t('hint.immediate'),
+            open: openSection === 'tools',
             onToggle: toggleSection('tools')
           },
             // 这一组没有保存按钮：每一项都是即时字段，onChange 直接落盘（见 saveImmediate）。

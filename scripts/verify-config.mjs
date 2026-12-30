@@ -61,7 +61,7 @@ import { assertCount, skipNote } from './lib/skip-report.mjs'
 // 注意：本脚本没有环境相关的跳过分支（只读仓库内的文件与纯函数，不依赖浏览器 / DSH /
 // 平台能力），所以链里的 `--strict` 对它是空操作 —— 这是**事实描述**，不是缺陷。
 // 它的数字由这里的 assertCount 守住；需要 --strict 的是那些有跳过能力的脚本。
-const EXPECTED_ASSERTIONS = 195
+const EXPECTED_ASSERTIONS = 196
 
 // 契约侧对「特质 / 人格维度」的预期集合：新增一个特质时只需改这里，
 // 下面 7 处集合断言全部由它派生；另有一条独立断言把这份预期与
@@ -3503,22 +3503,14 @@ check('底栏开关始终展示当前人设（未匹配时显示「自定义」�
   // 又不会因为自建预设名过长（上限 30 字）把底栏撑破。
   const cssBlock = clientCode.match(/const css = \[([\s\S]*?)\]\.join/)?.[1] ?? ''
   const toggleCss = cssBlock.match(/\.soul-quick-toggle\{([^}]*)\}/)?.[1] ?? ''
-  const nameCss = cssBlock.match(/\.soul-quick-toggle-name\{([^}]*)\}/)?.[1] ?? ''
   assert.match(
     toggleCss,
     /max-width:min\(100%,\s*22em\)/,
     '底栏开关容器必须给上限（否则 30 字的自建预设名会撑开底栏）'
   )
-  assert.equal(
-    /max-width:9em/.test(nameCss),
-    false,
-    '底栏人设名不得再用 max-width:9em —— 7 个字的中文预设名就超了，会展示不全'
-  )
-  assert.match(
-    nameCss,
-    /overflow-wrap:anywhere|word-break/,
-    '底栏人设名应允许断行（配合换行显示，长名不撑破容器）'
-  )
+  // 0.9.0-h 起人设名挪去会话 header，底栏不再有 .soul-quick-toggle-name / -scope
+  assert.equal(/\.soul-quick-toggle-(?:name|scope)\{/.test(cssBlock), false,
+    '底栏已不渲染人设名与层级标注，不应再留死 CSS 规则')
   // 文案键双语齐备
   assert.ok(clientSource.includes("'quick.custom': '自定义'"), '缺中文「自定义」文案')
   assert.ok(clientSource.includes("'quick.custom': 'Custom'"), '缺英文「Custom」文案')
@@ -3950,6 +3942,20 @@ check('按需出现：筛选选项由服务端 facets 收敛、总览已打开�
   // 会话覆盖清理：详情页与总览共用同一套状态机
   assert.equal((clientCode.match(/const gc = useSessionGc\(controller, t\)/g) || []).length, 2,
     '详情页与总览必须共用 useSessionGc，不再各写一套扫描与二次确认')
+})
+
+check('口径统一：五处应用人设共用「使用 + 作用域」，设置页标明两套保存模型', () => {
+  const zhDict = clientCode.slice(clientCode.indexOf('    const zh = {'), clientCode.indexOf('    const en = {'))
+  const zhValue = (key) => zhDict.match(new RegExp(`'${key}': '([^']*)'`))?.[1] ?? ''
+  const keys = ['personas.use', 'session.useCard', 'workspaces.bind', 'ov.switch', 'bindings.bindDir']
+  assert.ok(keys.every((key) => zhValue(key).startsWith('使用（')),
+    '应用人设的五处按钮应统一为「使用（作用域）」，不再各叫「用这个 / 绑定 / 切换」')
+  assert.match(clientCode, /'hint\.needsSave':/, '应有「需点保存」徽标文案')
+  assert.match(clientCode, /'hint\.immediate':/, '应有「即时生效」徽标文案')
+  assert.equal((clientCode.match(/badge: t\('hint\.needsSave'\)/g) || []).length, 2,
+    '「关于你」与「特质」两区都应标「需点保存」')
+  assert.match(clientCode, /badge: t\('hint\.immediate'\)/, '「交互与界面」应标「即时生效」')
+  assert.match(clientCode, /\.soul-accordion-badge\{/, '折叠标题徽标应有对应样式')
 })
 
 // ---------- 工作区绑定（0.8.1-b）----------
@@ -4750,72 +4756,22 @@ check('0.9.0-h 人设标签挂在会话 header，不在输入框左侧', () => {
 })
 
 check('0.9.0-g 快捷开关标签：不得裁切、不得限死宽度', () => {
-  // 症状：输入框下方的标签「展示不全」——
-  // 「个性化已启用 · 游戏策划与开发专家（全局配置）」这类内容被截断。
-  //
-  // 根因是三处叠加：
-  //   ① .soul-quick-toggle 的 overflow:hidden —— 溢出的部分**直接裁掉**；
-  //   ② 同一规则的 white-space:nowrap —— 强制一行，窄空间里必然溢出；
-  //   ③ .soul-quick-toggle-name 的 max-width:9em —— 人设名被限死在 ~108px。
-  //
-  // 契约：不得再裁切（overflow 不得 hidden）、不得强制单行（nowrap 不得有）、
-  // 不得给名字限死固定宽度（max-width:9em 这种）。
+  // 症状：输入框下方的标签一度「展示不全」—— 强制单行 + 固定限宽把长预设名裁掉。
+  // 0.9.0-h 起人设名与层级标注已挪到会话 header，快捷开关只剩「个性化已启用」开关；
+  // 这条契约随之收敛到只守开关自身：允许换行、容器有上限、不再留死 CSS 规则。
   const cssBlock = clientCode.match(/const css = \[([\s\S]*?)\]\.join/)?.[1] ?? ''
   assert.ok(cssBlock !== '', '找不到客户端 CSS 块')
-
-  const rule = (sel) => {
-    const escaped = sel.replace(/[[\]]/g, (c) => '\\' + c)
-    const m = cssBlock.match(new RegExp(escaped + '\\{([^}]*)\\}'))
-    return m ? m[1] : ''
-  }
-
-  const toggle = rule('.soul-quick-toggle')
-  const name = rule('.soul-quick-toggle-name')
-  const scope = rule('.soul-quick-toggle-scope')
+  const toggle = cssBlock.match(/\.soul-quick-toggle\{([^}]*)\}/)?.[1] ?? ''
 
   assert.ok(toggle !== '', '缺少 .soul-quick-toggle 规则')
-  // ① 不得裁切**文字**
-  //
-  // ⚠️ 这里原先断言「按钮不得 overflow:hidden」—— 但扫光特效（::before 位移 ±100%）
-  // **依赖**它来把扫光裁在按钮内（0.9.0-i）。两者不是同一件事：
-  //   · 文字被裁 ⇒ 「展示不全」（0.9.0-g 的诉求）
-  //   · 扫光被裁 ⇒ 特效溢出到按钮外（0.9.0-i 的诉求）
-  // 按钮的 overflow:hidden 裁的是**扫光**（文字换行后不溢出内容盒），
-  // 所以「文字不得被裁」要落在文字自己的规则上 —— 见下面的名字/标注判据。
-  //
-  // ② 不得强制单行
   assert.equal(
     /white-space:nowrap/.test(toggle),
     false,
     '快捷开关不得 white-space:nowrap —— 窄空间里必须允许换行'
   )
-  // ③ 名字不得限死固定宽度
-  assert.equal(
-    /max-width:\s*9em/.test(name),
-    false,
-    '人设名不得用 max-width:9em 限死 —— 7 个字的中文预设名就超了'
-  )
-  // ③' 文字侧：名字与标注**不得**有自己的裁切
-  //    （按钮的 overflow:hidden 是给扫光用的，不是给文字用的）
-  assert.equal(
-    /overflow:hidden/.test(name),
-    false,
-    '人设名不得 overflow:hidden —— 文字被裁就是「展示不全」'
-  )
-  assert.equal(
-    /text-overflow:ellipsis/.test(name),
-    false,
-    '人设名不得用 text-overflow:ellipsis —— 省略号同样是「没显示全」'
-  )
-  assert.equal(
-    /overflow:hidden/.test(scope),
-    false,
-    '层级标注不得 overflow:hidden'
-  )
-  // ④ 换行时至少要能断字（长自定义预设名不该撑爆输入框）
-  assert.match(name, /overflow-wrap:anywhere|word-break/, '人设名应允许断行，避免撑破输入框')
-  // ⑤ 层级标注同样要能断
-  assert.match(scope, /overflow-wrap:anywhere|word-break/, '层级标注应允许断行')
+  assert.match(toggle, /max-width:min\(100%,\s*22em\)/, '快捷开关容器必须有上限，避免撑破底栏')
+  assert.equal(/\.soul-quick-toggle-(?:name|scope)\{/.test(cssBlock), false,
+    '人设名与层级标注已挪到 header，不得残留死 CSS 规则')
 })
 
 check('0.9.0-f 会话生效人设名：服务端优先用 sidecar 记的 personaName', () => {

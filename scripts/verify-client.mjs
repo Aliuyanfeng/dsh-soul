@@ -27,7 +27,7 @@ import { findHookOrderViolations } from './lib/hook-order.mjs'
 
 // 基线运行应跑出的断言数。本脚本没有环境相关跳过（客户端源码与 Node 都在），
 // 所以链里的 `--strict` 对它无额外语义；数字由下面的 assertCount 守住。
-const EXPECTED_ASSERTIONS = 147
+const EXPECTED_ASSERTIONS = 149
 
 // 内置的界面语言词典（按书写顺序）。这是加语言时唯一需要手改的清单：
 // 少写一门，C134 就不会检查它；多写一门而没有对应词典，C134 会直接报「找不到词典」。
@@ -4710,10 +4710,10 @@ assert.equal(rowNow(), undefined, '关闭开关后侧栏图标必须被注销')
     for (let i = 0; i < 6; i++) await new Promise((r) => drainTick(r))
     const element = overviewElement(world, world.dicts.zh)
     let tree = await world.runtime.settle(element)
-    // 「切换」按钮在「当前生效」卡片标题栏
+    // 「使用（全局）▾」按钮在「当前生效」卡片标题栏
     const sw = findAllByClass(tree, 'soul-ov-switch')
-    assert.equal(sw.length, 1, '「当前生效」卡片应有一个「切换」按钮')
-    assert.ok(textOf(sw[0]).includes('切换'), '按钮文案应为「切换」')
+    assert.equal(sw.length, 1, '「当前生效」卡片应有一个切换全局人设的按钮')
+    assert.equal(textOf(sw[0]), world.dicts.zh['ov.switch'], '按钮文案应与统一口径一致')
     assert.equal(sw[0].props['aria-expanded'], 'false', '默认应收起（aria-expanded=false）')
     // 点开 → 列出预设胶囊
     sw[0].props.onClick()
@@ -6701,7 +6701,7 @@ assert.match(body, /setInterval\(refresh, 2000\)/, '必须有兜底轮询')
     const zh = dicts.zh
     const ja = dicts.ja
     const keys = Object.keys(zh)
-    assert.equal(keys.length, 501, '中文词典的键数变了：新键要同步到每门语言并更新这里的基线')
+    assert.equal(keys.length, 503, '中文词典的键数变了：新键要同步到每门语言并更新这里的基线')
 
     // 键集与键序：顺序一致不是洁癖 —— 顺序对齐时 review diff 才能一眼看出「少了一条」。
     for (const name of EXPECTED_DICT_LOCALES.filter((locale) => locale !== 'zh')) {
@@ -7675,6 +7675,34 @@ assert.match(body, /setInterval\(refresh, 2000\)/, '必须有兜底轮询')
       )
     }
     assert.match(source, /setTimeout\(\(\) => \{\s*setPendingUndo\(null\)\s*setPendingClear\(false\)\s*\}, 5000\)/, '清空记录与撤销的 5s 自动解除不统一')
+  })
+
+  await check('C154 应用人设按钮五处口径统一为「使用 + 作用域副标」', async () => {
+    const world = await boot()
+    const zh = world.dicts.zh
+    const keys = ['personas.use', 'session.useCard', 'workspaces.bind', 'ov.switch', 'bindings.bindDir']
+    assert.ok(keys.every((k) => zh[k].startsWith('使用（') && zh[k].includes('）')),
+      '五处应用人设按钮应统一为「使用（作用域）」')
+    assert.equal(new Set(keys.map((k) => zh[k].split('（')[1].split('）')[0])).size, 4,
+      '作用域副标应覆盖全局 / 本会话 / 工作区 / 目录')
+    for (const [locale, dict] of Object.entries(world.dicts)) {
+      assert.ok(keys.every((k) => dict[k] && /(\(|\（)/.test(dict[k])),
+        `${locale} 的五处按钮文案都应带作用域副标`)
+    }
+  })
+
+  await check('C155 设置页两套保存模型在折叠标题上就地标明', async () => {
+    const world = await boot()
+    const zh = world.dicts.zh
+    const tree = await renderSettingsSettled(world)
+    const badgeOf = (id) => {
+      const trigger = findAll(tree, (n) => n.type === 'button' && n.props && n.props['aria-controls'] === `${id}-body`)[0]
+      return trigger ? findAllByClass(trigger, 'soul-accordion-badge') : []
+    }
+    assert.equal(textOf(badgeOf('soul-about')[0]), zh['hint.needsSave'], '「关于你」折叠态应标明需点保存')
+    assert.equal(textOf(badgeOf('soul-traits')[0]), zh['hint.needsSave'], '「特质」折叠态应标明需点保存')
+    assert.equal(textOf(badgeOf('soul-tools')[0]), zh['hint.immediate'], '「交互与界面」折叠态应标明即时生效')
+    assert.equal(badgeOf('soul-personas').length, 0, '「人设预设」不属于草稿保存模型，不挂徽标')
   })
 
 if (!assertCount('verify-client', passed, EXPECTED_ASSERTIONS)) process.exit(1)
