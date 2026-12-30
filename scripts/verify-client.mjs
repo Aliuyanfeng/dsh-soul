@@ -27,7 +27,7 @@ import { findHookOrderViolations } from './lib/hook-order.mjs'
 
 // 基线运行应跑出的断言数。本脚本没有环境相关跳过（客户端源码与 Node 都在），
 // 所以链里的 `--strict` 对它无额外语义；数字由下面的 assertCount 守住。
-const EXPECTED_ASSERTIONS = 141
+const EXPECTED_ASSERTIONS = 145
 
 // 内置的界面语言词典（按书写顺序）。这是加语言时唯一需要手改的清单：
 // 少写一门，C134 就不会检查它；多写一门而没有对应词典，C134 会直接报「找不到词典」。
@@ -3563,7 +3563,9 @@ await check('C20 点叠层侧边卡只翻页、不翻面（整面点击必须限
       const action = q.get('action')
       return entries.filter((e) => (!source || e.source === source) && (!action || e.action === action))
     }
-    world.routes['/api/soul/history'] = (call) => ({ ok: true, entries: filterEntries(call), max: 200, warning: null })
+    world.routes['/api/soul/history'] = (call) => ({
+      ok: true, entries: filterEntries(call), total: entries.length, max: 200, warning: null
+    })
     world.routes['/api/soul/history/export'] = (call) => ({
       version: 1, exportedAt: '2026-12-30T00:00:00.000Z', entries: filterEntries(call)
     })
@@ -3599,6 +3601,16 @@ await check('C20 点叠层侧边卡只翻页、不翻面（整面点击必须限
       '来源与动作应叠加查询')
     assert.equal(soulSelect(detail, 'soul-history-filter-action').value, 'import', '动作筛选应停在新值上')
     assert.equal(findAllByClass(detail, 'soul-history-item').length, 1, '叠加过滤后只剩导入那 1 条')
+    // 筛选中必须说清「筛选结果 / 总数」，且清空按钮明确指向全部而非当前筛选
+    assert.equal(textOf(findAllByClass(detail, 'soul-detail-history-count')[0]),
+      zh['history.filteredSummary'].replace('{count}', '1').replace('{total}', '3'))
+    const clearBtnOf = (root) => findAllByClass(root, 'soul-history-clear')[0]
+    assert.equal(textOf(clearBtnOf(detail)), zh['history.clearAll'], '筛选时清空按钮应写明「清空全部记录」')
+    await clearBtnOf(detail).props.onClick()
+    detail = await renderDetailSettled(world)
+    assert.equal(textOf(clearBtnOf(detail)),
+      zh['history.clearAllArmed'].replace('{total}', '3').replace('{count}', '1'),
+      '二确文案要点明「不止当前筛选的 1 条」')
 
     const toolsNow = findAllByClass(findAllByClass(detail, 'soul-detail-history-head')[0], 'soul-detail-history-tools')[0]
     const exportBtn = findAll(toolsNow, (n) => n.type === 'ui-button' && textOf(n) === zh['history.export'])[0]
@@ -3612,6 +3624,38 @@ await check('C20 点叠层侧边卡只翻页、不翻面（整面点击必须限
     const green = findAllByClass(detail, 'soul-saved-notice')
     assert.equal(green.length, 1, '导出成功应就地显示绿字提示')
     assert.equal(textOf(green[0]), zh['history.exported'].replace('{count}', '1'), '提示条数应为过滤后的条数')
+
+    // 导出失败应报「导出变更记录失败」，不得串台成「预设包操作失败」
+    world.routes['/api/soul/history/export'] = () => false
+    const exportBtnAgain = findAll(findAllByClass(findAllByClass(detail, 'soul-detail-history-head')[0], 'soul-detail-history-tools')[0],
+      (n) => n.type === 'ui-button' && textOf(n) === zh['history.export'])[0]
+    await exportBtnAgain.props.onClick()
+    detail = await renderDetailSettled(world)
+    const red = findAllByClass(detail, 'soul-error-notice')
+    assert.equal(red.length, 1, '导出失败应就地显示红字')
+    assert.ok(textOf(red[0]).startsWith(zh['history.exportFailed'].split('{reason}')[0]),
+      '失败文案应属变更记录导出，不复用预设包迁移文案')
+
+    // 一键清除筛选：两个下拉回到全部，清空按钮也回到普通文案
+    const clearFilterBtn = findAllByClass(detail, 'soul-history-action')
+      .filter((n) => textOf(n) === zh['history.filterClear'])[0]
+    assert.ok(clearFilterBtn, '筛选中应给出一键「清除筛选」')
+    await clearFilterBtn.props.onClick()
+    detail = await renderDetailSettled(world)
+    assert.equal(soulSelect(detail, 'soul-history-filter').value, 'all')
+    assert.equal(soulSelect(detail, 'soul-history-filter-action').value, 'all')
+    assert.equal(findAllByClass(detail, 'soul-history-item').length, 3)
+    assert.equal(textOf(clearBtnOf(detail)), zh['history.clear'])
+
+    // 空态：此刻没用的筛选与导出都不出现（保留条数仍照常在）
+    world.routes['/api/soul/history'] = (call) => ({
+      ok: true, entries: filterEntries(call), total: 0, max: 200, warning: null
+    })
+    await world.controller.loadHistory()
+    detail = await renderDetailSettled(world)
+    assert.equal(findAllByClass(detail, 'soul-history-filter').length, 0, '没有记录时不应出现筛选')
+    assert.equal(findAllByClass(detail, 'soul-history-clear').length, 0, '没有记录时不应出现清空')
+    assert.ok(soulSelect(detail, 'soul-historyMaxEntries'), '保留条数在空态仍应可改')
   })
 } finally {
   restoreTimers()
@@ -5098,8 +5142,8 @@ function componentBody(text, name) {
     assert.match(source, /\.soul-ws-action:active:not\(:disabled\)\{background:var\(--dsw-alias-interactive-bg-active\)\}/, '必须有 active 态')
     assert.match(source, /\.soul-ws-action:disabled\{[^}]*opacity:\.4/, 'disabled 必须 opacity:.4（宿主取值）')
     assert.match(source, /\.soul-ws-action:disabled\{[^}]*cursor:not-allowed/, 'disabled 必须 not-allowed')
-    // 危险态的 hover 用危险底色
-    assert.match(source, /\.soul-ws-action-armed:hover:not\(:disabled\)\{background:var\(--dsw-alias-interactive-bg-hover-danger\)\}/, 'armed 态 hover 必须用危险底色')
+    // 危险态的 armed 样式由全站统一规范接管（见 C151），不再各自写一份 hover
+    assert.match(source, /\.soul-ws-action-armed,/, '真删确认按钮必须接入全站统一的 armed 规范')
   })
 
   await check('C86 全部文本按钮必须落在宿主 sm/md 档位（自动发现，防新增违规）', async () => {
@@ -6580,7 +6624,7 @@ assert.match(body, /setInterval\(refresh, 2000\)/, '必须有兜底轮询')
     const zh = dicts.zh
     const ja = dicts.ja
     const keys = Object.keys(zh)
-    assert.equal(keys.length, 489, '中文词典的键数变了：新键要同步到每门语言并更新这里的基线')
+    assert.equal(keys.length, 501, '中文词典的键数变了：新键要同步到每门语言并更新这里的基线')
 
     // 键集与键序：顺序一致不是洁癖 —— 顺序对齐时 review diff 才能一眼看出「少了一条」。
     for (const name of EXPECTED_DICT_LOCALES.filter((locale) => locale !== 'zh')) {
@@ -7436,6 +7480,124 @@ assert.match(body, /setInterval\(refresh, 2000\)/, '必须有兜底轮询')
       ['回复风格和语调 ← 工作区覆盖', '亲切程度 ← 本会话覆盖'],
       `只列非全局字段，字段名复用变更记录标签；实际 ${JSON.stringify(chips)}`)
     assert.equal(findAllByClass(tree, 'soul-ov-session-sources').length, 1)
+  })
+
+  await check('C148 待确认提议：输入框上方显示原值→新值，允许/拒绝走可点入口', async () => {
+    const world = await boot()
+    const zh = world.dicts.zh
+    const proposal = {
+      patch: { style: 'humorous' },
+      before: { style: 'professional' },
+      proposedAt: '2026-12-30T00:00:00.000Z'
+    }
+    world.routes['/api/soul/proposal'] = () => ({ ok: true, proposal })
+    world.routes['/api/soul/proposal/confirm'] = () => ({ ok: true, config: { ...CONFIG, style: 'humorous' }, changed: ['style'] })
+    world.routes['/api/soul/proposal/reject'] = () => ({ ok: true })
+
+    await world.controller.loadProposal()
+    let tree = await world.runtime.settle(quickToggleElement(world))
+    const card = findAll(tree, (n) => n.props && n.props['data-soul-proposal'] === 'true')[0]
+    assert.ok(card, '有待确认提议时应在输入框上方渲染提议卡（无需手敲 /soul confirm）')
+    assert.ok(textOf(card).includes(zh['proposal.title']))
+    assert.ok(textOf(card).includes(zh['proposal.note']))
+    assert.ok(textOf(card).includes(zh['field.style']), '字段应显示中文标签，不露裸键')
+    assert.ok(textOf(card).includes(zh['style.professional']) && textOf(card).includes(zh['style.humorous']),
+      '应显示原值 → 新值')
+
+    const btn = (label) => findAll(card, (n) => n.type === 'button' && textOf(n) === label)[0]
+    const allow = btn(zh['proposal.allow'])
+    assert.ok(allow && btn(zh['proposal.reject']), '允许一次与拒绝两个按钮都应在卡片上')
+    fetchCalls.length = 0
+    await allow.props.onClick()
+    tree = await world.runtime.settle(quickToggleElement(world))
+    assert.ok(fetchCalls.some((c) => c.path === '/api/soul/proposal/confirm' && c.method === 'POST'),
+      '允许应 POST /api/soul/proposal/confirm')
+    assert.equal(world.controller.store.getSnapshot().proposal, null, '确认后提议应消失')
+    assert.equal(world.controller.store.getSnapshot().style, 'humorous', '确认后配置应回填新值')
+    assert.equal(findAll(tree, (n) => n.props && n.props['data-soul-proposal'] === 'true').length, 0, '卡片应消失')
+
+    // 拒绝路径：同样一键完成，不发 confirm
+    await world.controller.loadProposal()
+    tree = await world.runtime.settle(quickToggleElement(world))
+    fetchCalls.length = 0
+    const rejectBtn = findAll(tree, (n) => n.type === 'button' && textOf(n) === zh['proposal.reject'])[0]
+    assert.ok(rejectBtn, '新一轮提议应重新渲染拒绝按钮')
+    await rejectBtn.props.onClick()
+    tree = await world.runtime.settle(quickToggleElement(world))
+    assert.ok(fetchCalls.some((c) => c.path === '/api/soul/proposal/reject' && c.method === 'POST'),
+      '拒绝应 POST /api/soul/proposal/reject')
+    assert.equal(fetchCalls.some((c) => c.path === '/api/soul/proposal/confirm'), false, '拒绝不得触发确认')
+    assert.equal(world.controller.store.getSnapshot().proposal, null, '拒绝后提议应消失')
+    assert.equal(findAll(tree, (n) => n.props && n.props['data-soul-proposal'] === 'true').length, 0, '拒绝后卡片应消失')
+  })
+
+  await check('C149 审批通道被禁用时：设置页就地说明，不教用户自行关开关', async () => {
+    const world = await boot()
+    const zh = world.dicts.zh
+    world.routes['/api/soul/status'] = () => ({ ok: true, approvalPolicy: 'never' })
+    await world.controller.loadApprovalPolicy()
+    await openAccordion(world, 'soul-tools')
+    const tree = await renderSettingsSettled(world)
+    const warns = findAllByClass(tree, 'soul-field-warn').map(textOf)
+    assert.ok(warns.includes(zh['hint.toolConfirmDisabled']), '审批策略 never 应在设置页就地说明')
+    assert.ok(!zh['hint.toolConfirm'].includes('/soul confirm'), '提示文案不应再要求用户手敲命令')
+    assert.ok(textOf(tree).includes(zh['field.toolConfirm']), '开关本身仍应可用（用户仍可关闭确认模式以彻底免提议）')
+  })
+
+  await check('C150 存为新预设：有未保存草稿时弹层就地警告，避免表单回退丢字', async () => {
+    const world = await boot()
+    const zh = world.dicts.zh
+    let tree = await openAccordion(world, 'soul-traits')
+    await findAll(tree, (n) => textOf(n) === zh['personas.saveAs'])[0].props.onClick()
+    tree = await renderSettings(world)
+    assert.equal(textOf(tree).includes(zh['personas.saveDraftWarn']), false, '无未保存编辑时不应出现草稿警告')
+
+    await findAll(tree, (n) => textOf(n) === zh['button.cancel'])[0].props.onClick()
+    tree = await openAccordion(world, 'soul-about')
+    const nick = findAll(tree, (n) => n.type === 'input' && n.props && n.props.id === 'soul-nickname')[0]
+    assert.ok(nick, '应能找到昵称输入框以制造未保存草稿')
+    nick.props.onChange({ target: { value: '还没保存的昵称' } })
+    tree = await openAccordion(world, 'soul-traits')
+    await findAll(tree, (n) => textOf(n) === zh['personas.saveAs'])[0].props.onClick()
+    tree = await renderSettings(world)
+    assert.ok(textOf(tree).includes(zh['personas.saveDraftWarn']), '有未保存草稿时必须在弹层内预警会丢字')
+  })
+
+  await check('C151 危险按钮 armed 态全站唯一规范，且二次确认统一 5s 自动解除', async () => {
+    const armedClasses = [
+      'soul-button-danger-armed',
+      'soul-persona-danger-armed',
+      'soul-history-clear-armed',
+      'soul-history-action-armed',
+      'soul-ws-btn-armed',
+      'soul-ws-action-armed',
+      'soul-bindings-act-armed',
+      'soul-ov-gc-armed'
+    ]
+    const base = source.match(new RegExp(`\\.${armedClasses.join(',\\.')}\\{([^}]*)\\}`))
+    assert.ok(base, '全部 armed 态必须收束到同一条实心危险色规则')
+    assert.match(base[1], /background:var\(--dsw-alias-state-error-primary\)/, 'armed 态应统一实心危险底')
+    assert.match(base[1], /color:var\(--dsw-alias-label-primary-foreground\)/, 'armed 态应统一反色文字')
+    const hover = source.match(new RegExp(`\\.${armedClasses.join(':hover:not\\(:disabled\\),\\.')}:hover:not\\(:disabled\\)\\{([^}]*)\\}`))
+    assert.ok(hover, '全部 armed 态必须共用同一条 hover 规则')
+    assert.match(hover[1], /filter:brightness\(1\.08\)/, 'armed hover 应统一提亮，不再退回浅红底')
+    // 不再有「只染红字 / 只叠浅红底」的半套 armed 实现
+    for (const cls of ['soul-ws-btn-armed', 'soul-ws-action-armed', 'soul-ov-gc-armed', 'soul-history-action-armed', 'soul-bindings-act-armed']) {
+      assert.equal(
+        new RegExp(`\\.${cls}(?::hover:not\\(:disabled\\))?\\{[^}]*background:var\\(--dsw-alias-interactive-bg-hover-danger\\)`).test(source),
+        false,
+        `.${cls} 不应再保留局部浅红底 armed 规则`
+      )
+    }
+    // 所有二次确认态统一 5s 自动解除（清空记录、解绑、会话清理、总览清理、删除预设）
+    for (const setter of ['setPendingUnbind', 'setArmedCount', 'setGcArmed', 'setPendingDelete']) {
+      assert.match(
+        source,
+        new RegExp(`setTimeout\\(\\(\\) => ${setter}\\(null\\), 5000\\)`),
+        `${setter} 缺少统一的 5s 自动解除`
+      )
+    }
+    assert.match(source, /setTimeout\(\(\) => \{\s*setPendingUndo\(null\)\s*setPendingClear\(false\)\s*\}, 5000\)/, '清空记录与撤销的 5s 自动解除不统一')
   })
 
 if (!assertCount('verify-client', passed, EXPECTED_ASSERTIONS)) process.exit(1)

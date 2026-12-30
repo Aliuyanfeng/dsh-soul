@@ -207,7 +207,7 @@ curl.exe -s "http://127.0.0.1:3080/plugins/soul/client.js" | Select-String "soul
 
 | 层 | 脚本 | 声明断言数 | 会不会跳过 |
 | --- | --- | --- | --- |
-| 纯函数 / 契约 | `verify-config` | 193 | 不整脚本跳过；本机未装宿主包时个别项 `skipNote`（`--strict` 下判失败） |
+| 纯函数 / 契约 | `verify-config` | 194 | 不整脚本跳过；本机未装宿主包时个别项 `skipNote`（`--strict` 下判失败） |
 | 持久化行为 | `verify-store` | 18 | 仅 1 项（平台不提供 inode 时） |
 | 持久化行为 | `verify-history` | 50 | 否 |
 | 纯函数（目录绑定） | `verify-bindings` | 48 | 否 |
@@ -220,7 +220,7 @@ curl.exe -s "http://127.0.0.1:3080/plugins/soul/client.js" | Select-String "soul
 | 引用来源契约 | `verify-quote-binding-source` | 5 | 否 |
 | 引用投递 | `verify-quote-delivery` | 8 | 否 |
 | 侧栏可见性 | `verify-sidebar-visibility` | 16 | 否 |
-| 客户端行为 | `verify-client` | 141 | 否 |
+| 客户端行为 | `verify-client` | 145 | 否 |
 | 端到端（提示词双通道、变更记录、工作区绑定与三级作用域真挂载） | `verify-e2e-prompt` | 156 | 不整脚本跳过；建不了 junction / symlink 时 W11–W13 合并按 `skipNote` 少跑 1 项 |
 | 预设包导入导出 | `verify-transfer` | 12 | 否 |
 | 宿主实现 | `verify-live-prompt` | 20 | 定位不到 DSH 时整脚本跳过 |
@@ -229,7 +229,7 @@ curl.exe -s "http://127.0.0.1:3080/plugins/soul/client.js" | Select-String "soul
 | 渲染层 | `verify-trail` | 11 | 起不来浏览器时整脚本跳过 |
 | 渲染层 | `verify-nav-icon` | 16（含判断力自检） | 同上 |
 
-合计 **821 项**名义断言（其中 `verify-live-prompt` 20、`verify-compat` 10、`verify-trail` 11、`verify-nav-icon` 16 共 57 项可能整脚本跳过）。
+合计 **826 项**名义断言（其中 `verify-live-prompt` 20、`verify-compat` 10、`verify-trail` 11、`verify-nav-icon` 16 共 57 项可能整脚本跳过）。
 
 也可以单跑一层：`npm run verify:config` / `verify:store` / `verify:history` / `verify:transfer` / `verify:bindings` / `verify:scope` / `verify:session-scope` / `verify:client` / `verify:e2e` / `verify:host` / `verify:compat` / `verify:trail` / `verify:nav-icon` / `verify:art`（其余脚本可直接 `node scripts/verify-<名>.mjs`）。
 
@@ -245,7 +245,7 @@ curl.exe -s "http://127.0.0.1:3080/plugins/soul/client.js" | Select-String "soul
 
 `verify-trail` / `verify-nav-icon` 覆盖的是**渲染层**（DOM 里的 SVG），而设置页的**交互行为**此前只有「源文本契约」——即断言 `client/index.mjs` 里出现了某段写法。那种断言证明不了运行时真的走了那条分支：把 `if (!payload)` 改成常量、或让 `resetConfig` 永不返回 `undefined`，源码看起来依然正确。
 
-`verify-client` 把**真实的 `client/index.mjs` 原样载入**（不复制、不裁剪），在纯 Node 里用一小撮 React 垫片 + 假 `window` / `document` / `fetch` / 定时器跑真实的 `apply(ctx)`，然后**像用户一样点按钮**，断言**用户实际会看到的那句提示**。141 项检查覆盖 0.7.1 以来的历史回归，以及「变更记录」「人设预设」「导入导出」等交互：
+`verify-client` 把**真实的 `client/index.mjs` 原样载入**（不复制、不裁剪），在纯 Node 里用一小撮 React 垫片 + 假 `window` / `document` / `fetch` / 定时器跑真实的 `apply(ctx)`，然后**像用户一样点按钮**，断言**用户实际会看到的那句提示**。145 项检查覆盖 0.7.1 以来的历史回归，以及「变更记录」「人设预设」「导入导出」等交互：
 
 | 用例 | 守的是什么 |
 | --- | --- |
@@ -265,7 +265,11 @@ curl.exe -s "http://127.0.0.1:3080/plugins/soul/client.js" | Select-String "soul
 | C24–C28 | 变更记录：横向时间线（水平轴 + 圆点 + 选中高亮，明细在轴下方独占整行）/ 进入详情页即拉取并渲染时间·来源·字段/预设/工作区事件摘要（导入记录显示独立「导入预设」徽标）/ 原值→新值逐行（含空值、枚举外取值，以及预设/工作区事件的结构化明细，不编造未记录的一侧）/ 撤销与清空都走内联二次确认 / 分页、`warning` 不得被当成失败；C28 另守「设置页只留展开区里的说明块，不得挂回折叠标题旁」 |
 | C145 | 预设包迁移：入口只出现在「高级选项」折叠体内（人设预设组与首屏都没有）、按钮为宿主 ui.Button 默认 md 尺寸 + outline；「重置默认」与确认钮带 `soul-button-danger`（改 `--dsh-button-outline-color`）；导出走 GET 纯包下载、导入 POST 裸包后回填预设库 store 并就地绿字提示（重选同文件可触发）、失败红字压过旧绿字 |
 | C146 | 总览会话行的字段级来源：按 `provenance` 点名覆盖层（工作区 / 目录 / 本会话），只渲染非全局字段的「字段名 ← 来源层」胶囊，复用变更记录字段标签 |
-| C147 | 变更记录筛选与导出：来源 / 动作两个筛选下拉都在标题行工具组内，档位对齐服务端枚举且动作选项有八语标签；叠加筛选发 `?source=…&action=…`，导出沿用同一组查询并按过滤后条数提示 |
+| C147 | 变更记录筛选与导出：来源 / 动作两个筛选下拉都在标题行工具组内，档位对齐服务端枚举且动作选项有八语标签；叠加筛选发 `?source=…&action=…`，导出沿用同一组查询并按过滤后条数提示；筛选计数（筛选结果 N / 共 M）、一键清除筛选、清空全部文案、空态隐藏筛选/导出、导出失败独立文案 |
+| C148 | 待确认提议界面入口：输入框上方渲染 `.soul-proposal` 卡片显示「原值 → 新值」（枚举/语言按词典翻译），允许/拒绝走可点按钮而非手敲 `/soul confirm`，隐藏快捷开关时仍显示 |
+| C149 | 审批通道被禁用：设置页在「人设变更需确认」下就地说明 `hint.toolConfirmDisabled`，提示文案不再要求手敲命令，开关本身仍可用 |
+| C150 | 存为新预设草稿保护：无未保存编辑时弹层不警告；`dirty` 时在弹层内显示 `personas.saveDraftWarn`，说明表单会回退、草稿会丢 |
+| C151 | 危险按钮 armed 态全站唯一规范（8 个 `-armed` 类共用实心红底 + 反色字 + hover 提亮，不再留局部浅红底规则），且清空记录/撤销/解绑/会话清理/总览清理/删除预设的二次确认统一 5s 自动解除 |
 | C29–C33 | 工作区绑定（0.8.1-d）：不展开不发请求、展开才拉一次 / 当前目录卡区分「直接绑定」与「继承自上级」且只高亮生效链上的行 / 点选与手输填同一字段、空目录不发请求、成功后清空输入并提示、`uiWorkspace` 缺席时降级为手输 / 点选失败后不再给按钮并把文案换成「请手动粘贴」、解绑走内联二次确认 / `uiWorkspace` 走动态 `inject`、静态依赖表不得含它 |
 | C34 | 保留条数归位：变更记录区块里有它（四档、初始值来自配置）、改一次只发**这一个字段**并当场出绿字；设置页的每个分组里都不得再出现它 |
 | C35 | 「工作区绑定」分组在 0.8.0 前被撤下：逐个分组展开，标题与主体（`.soul-bindings`）都不得出现。**注意这条要喂一条真数据**——空态测不出问题，分组被加回来时两者文本可能都是空的 |

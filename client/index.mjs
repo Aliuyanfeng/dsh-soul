@@ -224,6 +224,13 @@ window.__ModuleLoader__.load({
       // 变更记录（0.8.0）：null = 还没拉过，[] = 拉过且确实没有记录。
       // 两者必须分得开 —— 否则「没有记录」与「还没加载」在界面上是同一种空白。
       history: null,
+      // 筛选前的总条数（服务端只读列表回报），用于说明「筛选结果 N / 共 M 条」
+      historyTotal: null,
+      // Agent 工具走文本流程留下的待确认人设提议（null = 没有）。
+      // 与审批面板缺席时的 /soul confirm 同源，给界面一个可点的入口。
+      proposal: null,
+      // 宿主全局审批策略（'ask' / 'never'，null = 还没读到）
+      approvalPolicy: null,
       // 变更记录的只读筛选（source / action 各自为 'all' 或枚举值）；放进 store 是为了
       // 让 2s 轮询带着同一筛选条件重拉，否则每次轮询都会把筛选结果覆盖回全量。
       historyFilter: { source: 'all', action: 'all' },
@@ -834,6 +841,7 @@ window.__ModuleLoader__.load({
             // 直接赋值会让 store 的浅比较永远判「变了」，整页白重渲染。
             const next = Array.isArray(payload.entries) ? payload.entries : []
             s.history = sameHistory(s.history, next) ? s.history : next
+            s.historyTotal = Number.isFinite(payload.total) ? payload.total : next.length
             // warning 是「记录可能不完整」，不是失败：不写进 historyError，
             // 否则界面会把「只显示了最近 1000 条」报成红色错误。
             s.historyWarning = payload.warning ? String(payload.warning) : null
@@ -865,6 +873,47 @@ window.__ModuleLoader__.load({
         if (!response.ok || !payload || !Array.isArray(payload.entries)) {
           throw new Error((payload && payload.error) || `HTTP ${response.status}`)
         }
+        return payload
+      }
+
+      // 宿主审批策略：只读诊断，用来在「人设变更需确认」开关下说明为什么没有面板。
+      async loadApprovalPolicy() {
+        if (this.disposed) return
+        try {
+          const payload = await this.postJSON('/api/soul/status', null, { method: 'GET' })
+          const policy = payload && payload.approvalPolicy === 'never' ? 'never' : 'ask'
+          if (!this.disposed) this.store.update((s) => { s.approvalPolicy = policy })
+        } catch {
+          // 诊断接口失败不影响主流程
+        }
+      }
+
+      // 待确认人设提议：与 /soul confirm|reject 共用服务端同一条路径。
+      async loadProposal() {
+        if (this.disposed) return
+        try {
+          const payload = await this.postJSON('/api/soul/proposal', null, { method: 'GET' })
+          const next = payload && payload.proposal ? payload.proposal : null
+          if (!this.disposed) this.store.update((s) => { s.proposal = next })
+        } catch {
+          // 轮询失败不盖掉上一次已知状态（下一次刷新会重试）
+        }
+      }
+
+      async confirmProposal() {
+        const payload = await this.postJSON('/api/soul/proposal/confirm', {})
+        if (!this.disposed) {
+          this.store.update((s) => {
+            s.proposal = null
+            if (payload && payload.config) this.applyConfig(s, payload.config)
+          })
+        }
+        return payload
+      }
+
+      async rejectProposal() {
+        const payload = await this.postJSON('/api/soul/proposal/reject', {})
+        if (!this.disposed) this.store.update((s) => { s.proposal = null })
         return payload
       }
 
@@ -1313,6 +1362,17 @@ window.__ModuleLoader__.load({
       // 来源层级标签（全局 / 工作区 / 本会话覆盖）：次要色小字，与人设名分开 ——
       // 它是注解不是主信息。max-width 限制它别把人设名挤掉。
       '.soul-quick-toggle-scope{flex:none;color:var(--dsw-alias-label-tertiary);font-size:10px;line-height:14px;overflow-wrap:anywhere}',
+      // 待确认提议卡：审批通道缺席时替代手敲 /soul confirm，只在有提议时出现
+      '.soul-proposal{display:flex;flex-direction:column;gap:6px;max-width:min(100%,32em);padding:8px 10px;border:.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-settings-card-fill);font-size:12px;line-height:18px;color:var(--dsw-alias-label-primary)}',
+      '.soul-proposal-head{display:flex;align-items:center;gap:8px;font-weight:600}',
+      '.soul-proposal-note{color:var(--dsw-alias-label-secondary)}',
+      '.soul-proposal-rows{display:flex;flex-direction:column;gap:4px}',
+      '.soul-proposal-row{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}',
+      '.soul-proposal-field{flex:none;color:var(--dsw-alias-label-secondary)}',
+      '.soul-proposal-from{color:var(--dsw-alias-label-tertiary);text-decoration:line-through}',
+      '.soul-proposal-to{color:var(--dsw-alias-brand-primary);overflow-wrap:anywhere}',
+      '.soul-proposal-actions{display:flex;align-items:center;gap:8px;margin-top:2px}',
+      '.soul-proposal-error{color:var(--dsw-alias-state-error-primary)}',
       // —— 会话 header 的人设标签（0.9.0-h）——
       //
       // 规格抄宿主的 AgentPresetLabel（同一位置的「创造模式」标签）——
@@ -1631,8 +1691,6 @@ window.__ModuleLoader__.load({
       '.soul-ov-gc-id{padding:1px 6px;border-radius:var(--dsw-radius-xs);background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:16px}',
       '.soul-ov-gc-more{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary)}',
       '.soul-ov-gc-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:2px}',
-      // 危险态：与 .soul-ws-action-armed 同一套视觉语言（红字 + 红描边），
-      // 高度也走宿主 sm 的 28px（.soul-ws-action 原本是 26px，已在本版对齐）。
       // 维护按钮：与 .soul-ov-fix 同一规格（宿主 sm + outline / 28px），
       // 但**独立类名** —— .soul-ov-fix 的语义是「修复失效绑定」，
       // 复用它会让「检查回收」和「修复绑定」共享一个可演进的样式入口，
@@ -1641,8 +1699,7 @@ window.__ModuleLoader__.load({
       '.soul-ov-gc-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}',
       '.soul-ov-gc-btn:active:not(:disabled){background:var(--dsw-alias-interactive-bg-active)}',
       '.soul-ov-gc-btn:disabled{cursor:not-allowed;opacity:.4}',
-      '.soul-ov-gc-armed{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}',
-      '.soul-ov-gc-armed:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-danger)}',
+      // armed 态统一在样式表末尾的「二次确认态」一段，不再各写一套。
       '.soul-ov-more{display:inline-flex;align-items:center;align-self:flex-start;margin:2px 0 0;padding:2px 6px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:16px;cursor:pointer}',
       '.soul-ov-more:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
       // 失效绑定的「修复」按钮：宿主 Button 的 **sm + outline** 变体。
@@ -2199,8 +2256,6 @@ window.__ModuleLoader__.load({
       '.soul-ws-btn:focus-visible{box-shadow:0 0 0 2px var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline:none}',
       '.soul-ws-btn-danger{border:none;color:var(--dsw-alias-state-error-primary)}',
       '.soul-ws-btn-danger:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-danger)}',
-      // 待确认：文字已经变成「确认解绑…」，再叠一层浅红底让它更醒目
-      '.soul-ws-btn-armed{background:var(--dsw-alias-interactive-bg-hover-danger)}',
       // 宿主 Button 的 **sm + outline** 变体：28px / 12px / 18px / radius-sm /
       // .5px border-l3 / 透明底 / label-primary，hover 与 active 走背景色。
       //
@@ -2216,9 +2271,7 @@ window.__ModuleLoader__.load({
       '.soul-ws-action:disabled{cursor:not-allowed;opacity:.4}',
       // 「绑定人设」是这一页的主操作：实心主色
 
-      // 解绑 armed：危险色（与删除预设同一套）
-      '.soul-ws-action-armed{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}',
-      '.soul-ws-action-armed:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-danger)}',
+      // 真删按钮的 armed 态由样式表末尾的统一规范接管。
       // 内联展开的人设胶囊：占满整行，与卡片内容左对齐
       '.soul-ws-picker{flex-basis:100%;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:8px;border-top:.5px solid var(--dsw-alias-settings-card-stroke)}',
       '.soul-ws-picker-label{flex:none;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}',
@@ -2278,7 +2331,6 @@ window.__ModuleLoader__.load({
       '.soul-history-action{box-sizing:border-box;flex:none;display:inline-flex;align-items:center;height:28px;padding:0 10px;border:.5px solid var(--dsw-alias-brand-primary);border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-brand-primary);font:inherit;font-size:12px;line-height:18px;cursor:pointer;white-space:nowrap}',
       '.soul-history-action:hover{background:var(--dsw-alias-interactive-bg-hover)}',
       '.soul-history-action:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}',
-      '.soul-history-action-armed{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}',
       '.soul-history-detail{margin-top:4px;padding:12px 14px;border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-module-platform)}',
       '.soul-history-diff{display:flex;flex-direction:column;gap:8px;padding-top:2px}',
       // 「展开即全文」：每行是一张小卡 —— 字段名跨整行，「原值 / 新值」自动分两列铺开，
@@ -2335,8 +2387,7 @@ window.__ModuleLoader__.load({
       '.soul-bindings-here{flex:none;padding:0 6px;border-radius:var(--dsw-radius-sm);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);color:var(--dsw-alias-brand-primary);font-size:11px;line-height:18px}',
       '.soul-bindings-bad{flex:none;color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:18px}',
       '.soul-bindings-select{min-width:96px;max-width:160px}',
-      // 解绑的「待确认」态：只染文字颜色（宿主按钮的底色/悬停不动，避免旧的全黑问题）
-      '.soul-bindings-act-armed{color:var(--dsw-alias-state-error-primary)}',
+      // 解绑的「待确认」态由样式表末尾的统一规范接管。
       // 未绑定回落行：虚线框＝「这是规则、不是一条记录」
       '.soul-bindings-fallback{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:.5px dashed var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-sm)}',
       '.soul-bindings-fallback-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}',
@@ -2345,6 +2396,13 @@ window.__ModuleLoader__.load({
       // --dsw-alias-state-warning-primary 都不存在），自己硬编一个黄色又会跟主题脱节，
       // 所以按「不重要但要知道」处理，与同组其它提示同色。
       '.soul-bindings-warning{color:var(--dsw-alias-label-secondary)}',
+      // —— 二次确认态（armed）全站唯一规范 ——
+      // 危险动作曾散落 8 套 armed 实现：有的只染红字、有的叠浅红底、有的变实心，
+      // 用户看不出「再按一次」到底会不会真删。现在收束成一条语义：
+      //   描边红字 = 危险预告；实心红底 + 反色字 = 再按就执行。
+      // 放在样式表末尾，覆盖各按钮各自的普通态与 hover，避免再长出第 9 套。
+      '.soul-button-danger-armed,.soul-persona-danger-armed,.soul-history-clear-armed,.soul-history-action-armed,.soul-ws-btn-armed,.soul-ws-action-armed,.soul-bindings-act-armed,.soul-ov-gc-armed{background:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-label-primary-foreground);border-color:var(--dsw-alias-state-error-primary)}',
+      '.soul-button-danger-armed:hover:not(:disabled),.soul-persona-danger-armed:hover:not(:disabled),.soul-history-clear-armed:hover:not(:disabled),.soul-history-action-armed:hover:not(:disabled),.soul-ws-btn-armed:hover:not(:disabled),.soul-ws-action-armed:hover:not(:disabled),.soul-bindings-act-armed:hover:not(:disabled),.soul-ov-gc-armed:hover:not(:disabled){background:var(--dsw-alias-state-error-primary);filter:brightness(1.08)}',
       // 开了「减少动态效果」时：光轨层与卡片停动画。
       // 结果提示（绿字/红字）不需要在这里照顾 —— 它们是静态文字、没有动画。
       '@media (prefers-reduced-motion:reduce){.soul-trail-layer{animation:none}.soul-persona-card{animation:none!important;transition:none}}'
@@ -2467,6 +2525,7 @@ window.__ModuleLoader__.load({
       'personas.saveConfirm': '保存',
       'personas.saveCovers': '将保存：回复风格和语调、特质、回复长度、输出语言、自定义指令',
       'personas.saveExcludes': '不含：昵称、职业、介绍（这些属于「关于你」，预设不动它们）',
+      'personas.saveDraftWarn': '表单里还有未保存的编辑：保存预设后整份表单会回到已保存的设置，那些编辑会丢失。',
       'personas.confirmDeleteShort': '确认删除？',
       // —— 卡背（详情面）——
       'personas.details': '详情',
@@ -2666,7 +2725,13 @@ window.__ModuleLoader__.load({
       'quote.dockTitle': '引用（{count}）',
       'quote.clear': '清空',
       'quote.remove': '删除这条引用',
-      'hint.toolConfirm': '开启后，Agent 改人设会先在输入框处弹出审批面板（Enter 允许 / Esc 拒绝）。若会话审批通道不可用（策略为 never），则退化为待确认提议，需用 /soul confirm 处理 —— 此时建议关闭本开关，否则每次改动都要手输命令。',
+      'hint.toolConfirm': '开启后，Agent 改人设会先经宿主审批（允许一次 / 拒绝）；若审批通道不可用，会在输入框上方给出待确认提议，确认前不会生效。',
+      'hint.toolConfirmDisabled': '当前会话的审批通道已禁用，不会弹出审批面板；Agent 的改动会作为待确认提议出现在输入框上方。',
+      'proposal.title': 'Agent 提议修改人设',
+      'proposal.note': '确认前不会生效',
+      'proposal.allow': '允许一次',
+      'proposal.reject': '拒绝',
+      'proposal.gone': '这条提议已经处理过了',
       // —— 变更记录（0.8.0）——
       'group.history': '变更记录',
       'history.empty': '还没有任何变更记录。',
@@ -2681,6 +2746,11 @@ window.__ModuleLoader__.load({
       'history.filterAll': '全部来源',
       'history.export': '导出记录',
       'history.exported': '已导出 {count} 条变更记录',
+      'history.exportFailed': '导出变更记录失败：{reason}',
+      'history.filteredSummary': '筛选结果 {count} 条 · 共 {total} 条',
+      'history.filterClear': '清除筛选',
+      'history.clearAll': '清空全部记录',
+      'history.clearAllArmed': '确认清空全部 {total} 条？（不止当前筛选的 {count} 条）',
       'history.filterAction': '按动作筛选',
       'history.filterAllActions': '全部动作',
       'history.action.save': '保存配置',
@@ -3009,6 +3079,7 @@ window.__ModuleLoader__.load({
       'personas.saveConfirm': 'Save',
       'personas.saveCovers': 'Saves: reply style & tone, traits, reply length, reply language, custom instructions',
       'personas.saveExcludes': 'Excludes: nickname, occupation, bio (those are "About you" — personas never touch them)',
+      'personas.saveDraftWarn': 'You have unsaved edits in the form: saving a preset reverts the whole form to your saved settings, so those edits will be lost.',
       'personas.confirmDeleteShort': 'Confirm delete?',
       'personas.details': 'Details',
       'personas.flipBack': 'Back',
@@ -3189,7 +3260,13 @@ window.__ModuleLoader__.load({
       'quote.dockTitle': 'Quote ({count})',
       'quote.clear': 'Clear',
       'quote.remove': 'Remove this quote',
-      'hint.toolConfirm': 'When on, persona changes by the agent first raise an approval panel above the input box (Enter = allow, Esc = reject). If the session approval channel is unavailable (policy = never), it falls back to a pending proposal applied only via /soul confirm. Under full permissions the panel never appears, so turning this switch off is recommended.',
+      'hint.toolConfirm': 'When on, persona changes by the agent go through host approval (allow once / reject). If the approval channel is unavailable, an inline proposal appears above the input box and takes effect only after you confirm.',
+      'hint.toolConfirmDisabled': 'The approval channel is disabled in this session, so no approval panel appears. Agent changes arrive as an inline proposal above the input box.',
+      'proposal.title': 'Agent proposes a persona change',
+      'proposal.note': 'Nothing changes until you confirm',
+      'proposal.allow': 'Allow once',
+      'proposal.reject': 'Reject',
+      'proposal.gone': 'This proposal has already been handled',
       // —— Change history (0.8.0) ——
       'group.history': 'Change history',
       'history.empty': 'No changes recorded yet.',
@@ -3204,6 +3281,11 @@ window.__ModuleLoader__.load({
       'history.filterAll': 'All sources',
       'history.export': 'Export history',
       'history.exported': 'Exported {count} change records',
+      'history.exportFailed': 'Could not export change history: {reason}',
+      'history.filteredSummary': 'Filtered: {count} of {total}',
+      'history.filterClear': 'Clear filter',
+      'history.clearAll': 'Clear all history',
+      'history.clearAllArmed': 'Clear all {total} records? (not just the {count} shown)',
       'history.filterAction': 'Filter by action',
       'history.filterAllActions': 'All actions',
       'history.action.save': 'Save settings',
@@ -3525,6 +3607,7 @@ window.__ModuleLoader__.load({
       'personas.saveConfirm': 'Сохранить',
       'personas.saveCovers': 'Будет сохранено: стиль и тон ответов, черты, длина ответов, язык вывода, свои инструкции',
       'personas.saveExcludes': 'Не входит: никнейм, род занятий, описание (это раздел «О вас» — пресеты его не затрагивают)',
+      'personas.saveDraftWarn': 'В форме есть несохранённые правки: после сохранения пресета вся форма вернётся к сохранённым настройкам, и эти правки будут потеряны.',
       'personas.confirmDeleteShort': 'Подтвердить удаление?',
       'personas.details': 'Подробнее',
       'personas.flipBack': 'Назад',
@@ -3702,7 +3785,13 @@ window.__ModuleLoader__.load({
       'quote.dockTitle': 'Цитата ({count})',
       'quote.clear': 'Очистить',
       'quote.remove': 'Удалить эту цитату',
-      'hint.toolConfirm': 'Когда включено, изменения персоны агентом сначала поднимают панель подтверждения над полем ввода (Enter — разрешить, Esc — отклонить). Если канал подтверждения сессии недоступен (политика = never), используется ожидающее предложение, применяемое только через /soul confirm. При полных правах панель не появляется, поэтому этот переключатель лучше выключить.',
+      'hint.toolConfirm': 'Когда включено, изменения персоны агентом сначала проходят подтверждение хоста (разрешить один раз / отклонить). Если канал подтверждения недоступен, над полем ввода появляется предложение, которое вступает в силу только после вашего подтверждения.',
+      'hint.toolConfirmDisabled': 'Канал подтверждения в этой сессии отключён, панель не появится. Изменения агента приходят как предложение над полем ввода.',
+      'proposal.title': 'Агент предлагает изменить персону',
+      'proposal.note': 'Пока вы не подтвердите, ничего не изменится',
+      'proposal.allow': 'Разрешить один раз',
+      'proposal.reject': 'Отклонить',
+      'proposal.gone': 'Это предложение уже обработано',
       'group.history': 'История изменений',
       'history.empty': 'Изменений пока не записано.',
       'history.loading': 'Загрузка...',
@@ -3716,6 +3805,11 @@ window.__ModuleLoader__.load({
       'history.filterAll': 'Все источники',
       'history.export': 'Экспортировать историю',
       'history.exported': 'Экспортировано записей: {count}',
+      'history.exportFailed': 'Не удалось экспортировать историю: {reason}',
+      'history.filteredSummary': 'Отфильтровано: {count} из {total}',
+      'history.filterClear': 'Сбросить фильтр',
+      'history.clearAll': 'Очистить всю историю',
+      'history.clearAllArmed': 'Удалить все {total} записей? (не только {count} в фильтре)',
       'history.filterAction': 'Фильтр по действию',
       'history.filterAllActions': 'Все действия',
       'history.action.save': 'Сохранение настроек',
@@ -4025,6 +4119,7 @@ window.__ModuleLoader__.load({
       'personas.saveConfirm': '保存',
       'personas.saveCovers': '保存する内容：返答のスタイルと語調、特性、返答の長さ、出力言語、カスタム指示',
       'personas.saveExcludes': '含まれないもの：ニックネーム、職業、自己紹介（これらは「あなたについて」に属し、プリセットは変更しません）',
+      'personas.saveDraftWarn': 'フォームに未保存の編集があります。プリセットを保存するとフォーム全体が保存済みの設定に戻り、それらの編集は失われます。',
       'personas.confirmDeleteShort': '削除しますか？',
       // —— 卡背（详情面）——
       'personas.details': '詳細',
@@ -4215,7 +4310,13 @@ window.__ModuleLoader__.load({
       'quote.dockTitle': '引用（{count}）',
       'quote.clear': 'クリア',
       'quote.remove': 'この引用を削除',
-      'hint.toolConfirm': 'オンにすると、Agent がペルソナを変更するとき入力欄に承認パネルが表示されます（Enter で許可 / Esc で拒否）。セッションの承認経路が使えない場合（ポリシーが never）は確認待ちの提案になり、/soul confirm で処理します —— その場合はこのスイッチをオフにすることをおすすめします。そうしないと変更のたびにコマンド入力が必要です。',
+      'hint.toolConfirm': 'オンにすると、Agent によるペルソナ変更はホストの承認（1 回だけ許可 / 拒否）を経ます。承認経路が使えない場合は入力欄の上に確認待ちの提案が表示され、確認するまで反映されません。',
+      'hint.toolConfirmDisabled': 'このセッションでは承認経路が無効なため承認パネルは表示されません。Agent の変更は入力欄の上に提案として届きます。',
+      'proposal.title': 'Agent がペルソナ変更を提案しました',
+      'proposal.note': '確認するまで反映されません',
+      'proposal.allow': '1 回だけ許可',
+      'proposal.reject': '拒否',
+      'proposal.gone': 'この提案はすでに処理されています',
       // —— 变更记录（0.8.0）——
       'group.history': '変更履歴',
       'history.empty': '変更履歴はまだありません。',
@@ -4230,6 +4331,11 @@ window.__ModuleLoader__.load({
       'history.filterAll': 'すべての出典',
       'history.export': '履歴をエクスポート',
       'history.exported': '変更履歴 {count} 件をエクスポートしました',
+      'history.exportFailed': '変更履歴のエクスポートに失敗しました：{reason}',
+      'history.filteredSummary': '絞り込み結果 {count} 件 · 全 {total} 件',
+      'history.filterClear': '絞り込みを解除',
+      'history.clearAll': '履歴をすべて削除',
+      'history.clearAllArmed': '全 {total} 件を削除しますか？（絞り込みの {count} 件だけではありません）',
       'history.filterAction': '操作で絞り込み',
       'history.filterAllActions': 'すべての操作',
       'history.action.save': '設定を保存',
@@ -4546,6 +4652,7 @@ window.__ModuleLoader__.load({
       'personas.saveConfirm': 'Guardar',
       'personas.saveCovers': 'Se guardará: estilo y tono, rasgos, longitud de respuesta, idioma de salida, instrucciones personalizadas',
       'personas.saveExcludes': 'No incluye: apodo, profesión ni autodescripción (forman parte de «Sobre ti» y los preajustes no los tocan)',
+      'personas.saveDraftWarn': 'Hay ediciones sin guardar en el formulario: al guardar el preajuste, el formulario vuelve a los ajustes guardados y esas ediciones se pierden.',
       'personas.confirmDeleteShort': '¿Confirmar borrado?',
       // —— 卡背（详情面）——
       'personas.details': 'Detalles',
@@ -4736,7 +4843,13 @@ window.__ModuleLoader__.load({
       'quote.dockTitle': 'Citas ({count})',
       'quote.clear': 'Vaciar',
       'quote.remove': 'Quitar esta cita',
-      'hint.toolConfirm': 'Al activarlo, cuando el agente cambie la persona aparecerá un panel de aprobación en el campo de entrada (Enter para permitir / Esc para rechazar). Si el canal de aprobación no está disponible (política never), se convierte en una propuesta pendiente que hay que resolver con /soul confirm; en ese caso conviene desactivar esta opción, o cada cambio exigirá escribir el comando.',
+      'hint.toolConfirm': 'Al activarlo, los cambios de persona del agente pasan por la aprobación del anfitrión (permitir una vez / rechazar). Si el canal no está disponible, aparece una propuesta sobre el campo de entrada que no se aplica hasta que la confirmes.',
+      'hint.toolConfirmDisabled': 'El canal de aprobación está desactivado en esta sesión, así que no aparece el panel. Los cambios del agente llegan como propuesta sobre el campo de entrada.',
+      'proposal.title': 'El agente propone cambiar la persona',
+      'proposal.note': 'No se aplica hasta que lo confirmes',
+      'proposal.allow': 'Permitir una vez',
+      'proposal.reject': 'Rechazar',
+      'proposal.gone': 'Esta propuesta ya fue gestionada',
       // —— 变更记录（0.8.0）——
       'group.history': 'Historial de cambios',
       'history.empty': 'Todavía no hay cambios registrados.',
@@ -4751,6 +4864,11 @@ window.__ModuleLoader__.load({
       'history.filterAll': 'Todos los orígenes',
       'history.export': 'Exportar historial',
       'history.exported': 'Se exportaron {count} registros de cambios',
+      'history.exportFailed': 'No se pudo exportar el historial: {reason}',
+      'history.filteredSummary': '{count} de {total} tras filtrar',
+      'history.filterClear': 'Quitar filtro',
+      'history.clearAll': 'Borrar todo el historial',
+      'history.clearAllArmed': '¿Borrar los {total} registros? (no solo los {count} filtrados)',
       'history.filterAction': 'Filtrar por acción',
       'history.filterAllActions': 'Todas las acciones',
       'history.action.save': 'Guardar ajustes',
@@ -5067,6 +5185,7 @@ window.__ModuleLoader__.load({
       'personas.saveConfirm': 'Enregistrer',
       'personas.saveCovers': 'Sera enregistré : style et ton, traits, longueur de réponse, langue de sortie, instructions personnalisées',
       'personas.saveExcludes': 'Non inclus : surnom, profession, présentation (ils relèvent de « À propos de toi » et les préréglages n’y touchent pas)',
+      'personas.saveDraftWarn': 'Le formulaire contient des modifications non enregistrées : enregistrer le preset rétablit tout le formulaire aux réglages enregistrés, et ces modifications sont perdues.',
       'personas.confirmDeleteShort': 'Confirmer la suppression ?',
       // —— 卡背（详情面）——
       'personas.details': 'Détails',
@@ -5257,7 +5376,13 @@ window.__ModuleLoader__.load({
       'quote.dockTitle': 'Citations ({count})',
       'quote.clear': 'Vider',
       'quote.remove': 'Retirer cette citation',
-      'hint.toolConfirm': 'Une fois activé, quand l’agent change la persona, un panneau d’approbation apparaît dans le champ de saisie (Entrée pour autoriser / Échap pour refuser). Si le canal d’approbation est indisponible (politique never), cela devient une proposition en attente à traiter avec /soul confirm ; dans ce cas, mieux vaut désactiver cette option, sinon chaque changement exigera la commande.',
+      'hint.toolConfirm': 'Une fois activé, les changements de persona de l’agent passent par l’approbation de l’hôte (autoriser une fois / refuser). Si le canal est indisponible, une proposition apparaît au-dessus du champ de saisie et ne prend effet qu’après confirmation.',
+      'hint.toolConfirmDisabled': 'Le canal d’approbation est désactivé dans cette session : aucun panneau n’apparaît. Les changements de l’agent arrivent sous forme de proposition au-dessus du champ de saisie.',
+      'proposal.title': 'L’agent propose un changement de persona',
+      'proposal.note': 'Aucun changement avant confirmation',
+      'proposal.allow': 'Autoriser une fois',
+      'proposal.reject': 'Refuser',
+      'proposal.gone': 'Cette proposition a déjà été traitée',
       // —— 变更记录（0.8.0）——
       'group.history': 'Historique des modifications',
       'history.empty': 'Aucune modification enregistrée pour l’instant.',
@@ -5272,6 +5397,11 @@ window.__ModuleLoader__.load({
       'history.filterAll': 'Toutes les sources',
       'history.export': 'Exporter l’historique',
       'history.exported': '{count} modifications exportées',
+      'history.exportFailed': 'Échec de l’export de l’historique : {reason}',
+      'history.filteredSummary': '{count} résultat(s) sur {total}',
+      'history.filterClear': 'Effacer le filtre',
+      'history.clearAll': 'Tout effacer',
+      'history.clearAllArmed': 'Supprimer les {total} modifications ? (pas seulement les {count} filtrées)',
       'history.filterAction': 'Filtrer par action',
       'history.filterAllActions': 'Toutes les actions',
       'history.action.save': 'Enregistrer les réglages',
@@ -5588,6 +5718,7 @@ window.__ModuleLoader__.load({
       'personas.saveConfirm': 'Speichern',
       'personas.saveCovers': 'Wird gespeichert: Antwortstil und Ton, Merkmale, Antwortlänge, Ausgabesprache, benutzerdefinierte Anweisungen',
       'personas.saveExcludes': 'Nicht enthalten: Spitzname, Beruf, Selbstbeschreibung (sie gehören zu „Über dich“, Voreinstellungen ändern sie nicht)',
+      'personas.saveDraftWarn': 'Im Formular gibt es ungespeicherte Änderungen: nach dem Speichern des Presets wird das gesamte Formular auf die gespeicherten Einstellungen zurückgesetzt und diese Änderungen gehen verloren.',
       'personas.confirmDeleteShort': 'Löschen bestätigen?',
       // —— 卡背（详情面）——
       'personas.details': 'Details',
@@ -5778,7 +5909,13 @@ window.__ModuleLoader__.load({
       'quote.dockTitle': 'Zitate ({count})',
       'quote.clear': 'Leeren',
       'quote.remove': 'Dieses Zitat entfernen',
-      'hint.toolConfirm': 'Ist das an, erscheint beim Persona-Wechsel des Agenten ein Genehmigungsfenster am Eingabefeld (Enter erlauben / Esc ablehnen). Ist der Genehmigungskanal nicht verfügbar (Richtlinie never), wird daraus ein offener Vorschlag, der mit /soul confirm behandelt werden muss – dann solltest du diesen Schalter ausschalten, sonst ist bei jeder Änderung ein Befehl nötig.',
+      'hint.toolConfirm': 'Ist das an, durchläuft eine Persona-Änderung des Agenten die Host-Genehmigung (einmal erlauben / ablehnen). Ist der Kanal nicht verfügbar, erscheint über dem Eingabefeld ein Vorschlag, der erst nach deiner Bestätigung wirksam wird.',
+      'hint.toolConfirmDisabled': 'Der Genehmigungskanal ist in dieser Sitzung deaktiviert, es erscheint kein Fenster. Änderungen des Agenten kommen als Vorschlag über dem Eingabefeld.',
+      'proposal.title': 'Agent schlägt eine Persona-Änderung vor',
+      'proposal.note': 'Erst nach deiner Bestätigung wirksam',
+      'proposal.allow': 'Einmal erlauben',
+      'proposal.reject': 'Ablehnen',
+      'proposal.gone': 'Dieser Vorschlag wurde bereits bearbeitet',
       // —— 变更记录（0.8.0）——
       'group.history': 'Änderungsverlauf',
       'history.empty': 'Noch keine Änderungen aufgezeichnet.',
@@ -5793,6 +5930,11 @@ window.__ModuleLoader__.load({
       'history.filterAll': 'Alle Quellen',
       'history.export': 'Verlauf exportieren',
       'history.exported': '{count} Änderungen exportiert',
+      'history.exportFailed': 'Verlauf konnte nicht exportiert werden: {reason}',
+      'history.filteredSummary': '{count} von {total} gefiltert',
+      'history.filterClear': 'Filter zurücksetzen',
+      'history.clearAll': 'Gesamten Verlauf löschen',
+      'history.clearAllArmed': 'Alle {total} Einträge löschen? (nicht nur die {count} gefilterten)',
       'history.filterAction': 'Nach Aktion filtern',
       'history.filterAllActions': 'Alle Aktionen',
       'history.action.save': 'Einstellungen speichern',
@@ -6109,6 +6251,7 @@ window.__ModuleLoader__.load({
       'personas.saveConfirm': 'Salvar',
       'personas.saveCovers': 'Será salvo: estilo e tom, características, comprimento da resposta, idioma de saída, instruções personalizadas',
       'personas.saveExcludes': 'Não inclui: apelido, profissão, autoapresentação (fazem parte de “Sobre você” e as predefinições não os alteram)',
+      'personas.saveDraftWarn': 'Há edições não salvas no formulário: ao salvar a predefinição, o formulário inteiro volta às configurações salvas e essas edições são perdidas.',
       'personas.confirmDeleteShort': 'Confirmar exclusão?',
       // —— 卡背（详情面）——
       'personas.details': 'Detalhes',
@@ -6299,7 +6442,13 @@ window.__ModuleLoader__.load({
       'quote.dockTitle': 'Citações ({count})',
       'quote.clear': 'Limpar',
       'quote.remove': 'Remover esta citação',
-      'hint.toolConfirm': 'Ativado, quando o agente mudar a persona aparece um painel de aprovação no campo de entrada (Enter para permitir / Esc para recusar). Se o canal de aprovação estiver indisponível (política never), vira uma proposta pendente a tratar com /soul confirm; nesse caso é melhor desativar esta opção, senão cada mudança exigirá o comando.',
+      'hint.toolConfirm': 'Quando ativado, mudanças de persona pelo agente passam pela aprovação do host (permitir uma vez / recusar). Se o canal estiver indisponível, uma proposta aparece acima do campo de entrada e só vale após sua confirmação.',
+      'hint.toolConfirmDisabled': 'O canal de aprovação está desativado nesta sessão, então nenhum painel aparece. Mudanças do agente chegam como proposta acima do campo de entrada.',
+      'proposal.title': 'O agente propõe alterar a persona',
+      'proposal.note': 'Nada muda até você confirmar',
+      'proposal.allow': 'Permitir uma vez',
+      'proposal.reject': 'Recusar',
+      'proposal.gone': 'Esta proposta já foi tratada',
       // —— 变更记录（0.8.0）——
       'group.history': 'Histórico de alterações',
       'history.empty': 'Ainda não há alterações registradas.',
@@ -6314,6 +6463,11 @@ window.__ModuleLoader__.load({
       'history.filterAll': 'Todas as origens',
       'history.export': 'Exportar histórico',
       'history.exported': '{count} registros de alterações exportados',
+      'history.exportFailed': 'Falha ao exportar o histórico: {reason}',
+      'history.filteredSummary': '{count} de {total} após filtrar',
+      'history.filterClear': 'Limpar filtro',
+      'history.clearAll': 'Apagar todo o histórico',
+      'history.clearAllArmed': 'Apagar todos os {total} registros? (não só os {count} filtrados)',
       'history.filterAction': 'Filtrar por ação',
       'history.filterAllActions': 'Todas as ações',
       'history.action.save': 'Salvar configurações',
@@ -6965,7 +7119,7 @@ window.__ModuleLoader__.load({
       const onOwnDetailPage = isOwnPluginDetailPage(subject)
 
       const state = useSoulController((state) => state)
-      const { history, historyWarning, historyMax, historyError, historyMaxEntries, historyFilter } = state
+      const { history, historyTotal, historyWarning, historyMax, historyError, historyMaxEntries, historyFilter } = state
 
       // 结果提示：与设置页同款双轨 —— 成功绿字（role=status）、失败红字（role=alert），
       // 失败压过成功。独立于 pendingUndo/pendingClear（那两个有 5s 超时）。
@@ -7122,7 +7276,7 @@ window.__ModuleLoader__.load({
           }
           showNotice(t('history.exported', { count: String(pack.entries.length) }))
         } catch (err) {
-          showError(t('transfer.failed', { reason: messageOf(err) }))
+          showError(t('history.exportFailed', { reason: messageOf(err) }))
         } finally {
           setExportPending(false)
         }
@@ -7144,15 +7298,20 @@ window.__ModuleLoader__.load({
       if (!onOwnDetailPage) return null
 
       // —— 渲染辅助（与 0.8.0-d 同源，搬成组件内局部函数）——
+      const filterActive = Boolean(historyFilter && (historyFilter.source !== 'all' || historyFilter.action !== 'all'))
+      const totalCount = Number.isFinite(historyTotal) ? historyTotal : (Array.isArray(history) ? history.length : 0)
       const historySummary = historyError
         ? t('accordion.loadFailed')
         : (history === null
           ? t('status.loading')
-          : (history.length === 0
+          : (totalCount === 0
             ? t('accordion.empty')
-            : (Number.isFinite(historyMax)
-              ? t('history.summary', { count: String(history.length), max: String(historyMax) })
-              : t('history.summaryCount', { count: String(history.length) }))))
+            : (filterActive
+              // 筛选时说清「筛选结果 / 总数」，否则「清空记录」会被误读成只清这几条
+              ? t('history.filteredSummary', { count: String(history.length), total: String(totalCount) })
+              : (Number.isFinite(historyMax)
+                ? t('history.summary', { count: String(history.length), max: String(historyMax) })
+                : t('history.summaryCount', { count: String(history.length) })))))
 
       const historyTimeText = (rawAt) => {
         const at = Date.parse(rawAt)
@@ -7325,7 +7484,8 @@ window.__ModuleLoader__.load({
           // 清空只在实际有记录时出现（没有记录可清，且它是不可逆动作）。
           e('div', { className: 'soul-detail-history-tools' },
             // 只读来源/动作筛选与导出：都收在标题行右侧工具组，不额外占一整行。
-            e('div', { className: 'soul-history-filter' },
+            // 空态 / 加载态不出现「此刻没用」的筛选与导出；筛选后 0 条时仍留筛选好撤回。
+            totalCount > 0 && e('div', { className: 'soul-history-filter' },
               e('label', { htmlFor: 'soul-history-filter' }, t('history.filterSource')),
               e(SoulSelect, {
                 id: 'soul-history-filter',
@@ -7334,10 +7494,10 @@ window.__ModuleLoader__.load({
                   { value: 'all', label: t('history.filterAll') },
                   ...HISTORY_SOURCES.map((source) => ({ value: source, label: t(`history.source.${source}`) }))
                 ],
-                onChange: (next) => { void controller.setHistoryFilter({ source: next }) }
+                onChange: (next) => { setPendingClear(false); void controller.setHistoryFilter({ source: next }) }
               })
             ),
-            e('div', { className: 'soul-history-filter' },
+            totalCount > 0 && e('div', { className: 'soul-history-filter' },
               e('label', { htmlFor: 'soul-history-filter-action' }, t('history.filterAction')),
               e(SoulSelect, {
                 id: 'soul-history-filter-action',
@@ -7346,10 +7506,15 @@ window.__ModuleLoader__.load({
                   { value: 'all', label: t('history.filterAllActions') },
                   ...HISTORY_ACTIONS.map((action) => ({ value: action, label: t(`history.action.${action}`) }))
                 ],
-                onChange: (next) => { void controller.setHistoryFilter({ action: next }) }
+                onChange: (next) => { setPendingClear(false); void controller.setHistoryFilter({ action: next }) }
               })
             ),
-            e(ui.Button, {
+            filterActive && e('button', {
+              type: 'button',
+              className: 'soul-history-action',
+              onClick: () => { setPendingClear(false); void controller.setHistoryFilter({ source: 'all', action: 'all' }) }
+            }, t('history.filterClear')),
+            history !== null && history.length > 0 && e(ui.Button, {
               variant: 'outline',
               disabled: exportPending,
               onClick: () => { void handleExportHistory() }
@@ -7372,12 +7537,17 @@ window.__ModuleLoader__.load({
             ),
             // 清空是**不可逆**的（记录里有昵称、职业、自述、自定义指令的原文），
             // 所以它是这一组唯一的危险色按钮，且同样要过二次确认。
-            history !== null && history.length > 0 && e('div', { className: 'soul-history-head' },
+            // 筛选中必须说清「清的是全部，不只是屏幕上这几条」。
+            totalCount > 0 && e('div', { className: 'soul-history-head' },
               e('button', {
                 type: 'button',
                 className: `soul-history-clear${pendingClear ? ' soul-history-clear-armed' : ''}`,
                 onClick: handleClearHistory
-              }, t(pendingClear ? 'history.clearArmed' : 'history.clear'))
+              }, filterActive
+                ? t(pendingClear ? 'history.clearAllArmed' : 'history.clearAll', {
+                  total: String(totalCount), count: String(history.length)
+                })
+                : t(pendingClear ? 'history.clearArmed' : 'history.clear'))
             )
           )
         ),
@@ -8303,6 +8473,12 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = React.useState(false)
       // 已预览、待确认（null = 还没预览过）
       const [armedCount, setArmedCount] = React.useState(null)
+      // 与其余二次确认统一：5s 后自动解除，不让红色确认钮长期挂着等人误碰
+      React.useEffect(() => {
+        if (armedCount === null) return undefined
+        const timer = setTimeout(() => setArmedCount(null), 5000)
+        return () => clearTimeout(timer)
+      }, [armedCount])
 
       // 渲染守卫：必须位于上面所有 hook 之后（见 SoulHistorySection 同一处注释）。
       if (!onOwnDetailPage) return null
@@ -9499,6 +9675,12 @@ window.__ModuleLoader__.load({
       const [gcBusy, setGcBusy] = React.useState(false)
       // null = 还没预览过；数字 = 已预览、等待二次确认的条数
       const [gcArmed, setGcArmed] = React.useState(null)
+      // 与详情页会话清理、清空记录等二次确认统一：5s 自动解除
+      React.useEffect(() => {
+        if (gcArmed === null) return undefined
+        const timer = setTimeout(() => setGcArmed(null), 5000)
+        return () => clearTimeout(timer)
+      }, [gcArmed])
 
       const scanGc = async () => {
         if (gcBusy) return
@@ -10526,18 +10708,15 @@ window.__ModuleLoader__.load({
       // 保存失败的本地标记：失败时 store.error 会带上原因，但按钮本身此前毫无反馈
       // （enabled 没变 ⇒ 外观与文案都不变），用户视角是「点了没反应」。
       const [failed, setFailed] = React.useState(false)
-      // 设置页关掉「显示快捷开关」时整个按钮不渲染。
-      // 这里 early return 是安全的：conversation.input.left 是普通渲染槽位，
-      // 返回 null 就是什么都不画，不会像 sidebar.panellist 那样留一个空位
-      // （那个槽位由宿主按注册 id 生成按钮，必须注销才腾得出位置）。
+      const [proposalBusy, setProposalBusy] = React.useState(false)
+      const [proposalError, setProposalError] = React.useState(null)
+      // 设置页关掉「显示快捷开关」时按钮不渲染；但有待确认提议时仍要给出入口，
+      // 不能让「隐藏快捷开关」顺手把 Agent 的待确认改动也藏掉。
       //
-      // ⚠️ 位置本身是行为的一部分，必须在**所有 hook 之后**：
-      // 原先写在 useState(failed) 之前，「隐藏」那次渲染只调用 1 个 hook、
-      // 「显示」那次调用 2 个。宿主让这个槽位**常驻挂载**（只靠 store 订阅重渲染），
-      // 于是重新打开时报 React 的 Rules of Hooks 违例（Rendered more hooks than
-      // during the previous render）并被错误边界吞掉 —— 实测症状正是
-      // 「关掉能生效、再打开按钮再也不出现」，只能刷新页面才恢复。
-      if (state.showQuickToggle === false) return null
+      // ⚠️ 所有 hook 必须早于 early return：宿主让这个槽位常驻挂载，条件返回
+      // 改变 hook 数量会触发 Rules of Hooks 违例（实测症状：关掉后重开再也不出现）。
+      const proposal = state.proposal && typeof state.proposal === 'object' ? state.proposal : null
+      if (state.showQuickToggle === false && !proposal) return null
       const enabled = state.enabled === true
       const busy = state.saving === true
       const failureText = failed ? (state.error || t('quick.toggleFailed')) : null
@@ -10550,30 +10729,90 @@ window.__ModuleLoader__.load({
         setFailed(!payload)
       }
 
-      return e('button', {
-        type: 'button',
-        className: failed ? 'soul-quick-toggle soul-quick-toggle-failed' : 'soul-quick-toggle',
-        'data-enabled': enabled ? 'true' : 'false',
-        'data-failed': failed ? 'true' : 'false',
-        'aria-pressed': enabled,
-        // 失败时把原因写进 aria-label / title：否则按钮外观不变，用户无从得知保存失败
-        'aria-label': failureText || (enabled ? t('quick.disable') : t('quick.enable')),
-        title: failureText || (enabled ? t('quick.disable') : t('quick.enable')),
-        disabled: busy,
-        onClick: toggle
+      const decideProposal = async (allow) => {
+        if (proposalBusy) return
+        setProposalBusy(true)
+        setProposalError(null)
+        try {
+          if (allow) await controller.confirmProposal()
+          else await controller.rejectProposal()
+        } catch (err) {
+          setProposalError(err && err.message === '当前没有待确认的人设变更'
+            ? t('proposal.gone')
+            : (allow ? t('session.applyFailed', { reason: messageOf(err) }) : messageOf(err)))
+          await controller.loadProposal()
+        } finally {
+          setProposalBusy(false)
+        }
+      }
+
+      const proposalValue = (key, value) => {
+        if (value === undefined || value === null || value === '') return t('history.valueEmpty')
+        if (typeof value === 'boolean') return t(value ? 'accordion.on' : 'accordion.off')
+        if (key === 'language') {
+          const hit = LANGUAGE_OPTIONS.find((item) => item.value === value)
+          return hit ? hit.label : String(value)
+        }
+        const toKey = HISTORY_ENUM_KEYS[key]
+        if (toKey && HISTORY_ENUM_VALUES[key].includes(value)) return t(toKey(value))
+        return String(value)
+      }
+
+      const proposalCard = proposal && e('div', {
+        className: 'soul-proposal',
+        role: 'status',
+        'data-soul-proposal': 'true'
       },
-        e('span', { className: 'soul-quick-toggle-dot', 'aria-hidden': true }),
-        enabled ? t('quick.statusEnabled') : t('quick.statusDisabled'),
-        // 启用时**始终**缀上「当前是哪套人设」：匹配到预设显示预设名，
-        // 未匹配（手改过特质、或纯自定义配置）显示「自定义」。
-        //
-        // 为什么不再留空：留空等于「我现在用的到底是什么」没有答案，而
-        // 「未匹配预设」这种说法听着像报错。底栏这里是输入框旁唯一的常驻状态，
-        // 必须给确定的落点 —— 有名字就是那个预设，没名字就是自定义。
-        // 关闭个性化时不显示（人设此时不生效，挂名字会误导）。
-        // 人设名与层级标注**不在这里**（0.9.0-h 挪到会话 header）：
-        // 输入框左侧横向空间有限，那串文字会被裁掉；header 那一行才有空间。
-        // 这里只留「开/关」这个动作。
+        e('div', { className: 'soul-proposal-head' },
+          e('span', null, t('proposal.title')),
+          e('span', { className: 'soul-proposal-note' }, t('proposal.note'))
+        ),
+        e('div', { className: 'soul-proposal-rows' },
+          Object.keys(proposal.patch || {}).map((key) => e('div', {
+            key,
+            className: 'soul-proposal-row'
+          },
+            e('span', { className: 'soul-proposal-field' },
+              HISTORY_FIELD_LABELS[key] ? t(HISTORY_FIELD_LABELS[key]) : key),
+            proposal.before && key in proposal.before && e('span', { className: 'soul-proposal-from' },
+              proposalValue(key, proposal.before[key])),
+            e('span', { className: 'soul-proposal-to' }, proposalValue(key, proposal.patch[key]))
+          ))
+        ),
+        proposalError && e('div', { className: 'soul-proposal-error', role: 'alert' }, proposalError),
+        e('div', { className: 'soul-proposal-actions' },
+          e('button', {
+            type: 'button',
+            className: 'soul-history-action',
+            disabled: proposalBusy,
+            onClick: () => { void decideProposal(true) }
+          }, t('proposal.allow')),
+          e('button', {
+            type: 'button',
+            className: 'soul-history-action',
+            disabled: proposalBusy,
+            onClick: () => { void decideProposal(false) }
+          }, t('proposal.reject'))
+        )
+      )
+
+      return e(Fragment, null,
+        proposalCard,
+        state.showQuickToggle !== false && e('button', {
+          type: 'button',
+          className: failed ? 'soul-quick-toggle soul-quick-toggle-failed' : 'soul-quick-toggle',
+          'data-enabled': enabled ? 'true' : 'false',
+          'data-failed': failed ? 'true' : 'false',
+          'aria-pressed': enabled,
+          // 失败时把原因写进 aria-label / title：否则按钮外观不变，用户无从得知保存失败
+          'aria-label': failureText || (enabled ? t('quick.disable') : t('quick.enable')),
+          title: failureText || (enabled ? t('quick.disable') : t('quick.enable')),
+          disabled: busy,
+          onClick: toggle
+        },
+          e('span', { className: 'soul-quick-toggle-dot', 'aria-hidden': true }),
+          enabled ? t('quick.statusEnabled') : t('quick.statusDisabled')
+        )
       )
     }
 
@@ -10894,7 +11133,7 @@ window.__ModuleLoader__.load({
       // 渲染器按槽位 locale 命名空间注入 t（随语言切换更新）；缺失时回退中文
       const t = typeof props.t === 'function' ? props.t : FALLBACK_T
       const state = useSoulController((state) => state)
-      const { enabled, nickname, occupation, bio, style, headingLists, emoji, tables, warmth, enthusiasm, replyLength, language, customInstructions, requireToolConfirmation, quoteAsContext, showOverviewInSidebar, showQuickToggle, subagentInheritPersona, subagentPersona, trailEnabled, runIndicatorEnabled, runIndicatorShape, trailColor, trailSpeed, trailWidth, historyMaxEntries, personas, activePersona, personasError, history, historyWarning, historyMax, historyError, saving, error, bindings, bindingsMax, bindingsWarning, bindingsError, bindingsInvalid, bindingsDropped, bindingsSessions } = state
+      const { enabled, nickname, occupation, bio, style, headingLists, emoji, tables, warmth, enthusiasm, replyLength, language, customInstructions, requireToolConfirmation, quoteAsContext, showOverviewInSidebar, showQuickToggle, subagentInheritPersona, subagentPersona, trailEnabled, runIndicatorEnabled, runIndicatorShape, trailColor, trailSpeed, trailWidth, historyMaxEntries, personas, activePersona, personasError, history, historyWarning, historyMax, historyError, approvalPolicy, saving, error, bindings, bindingsMax, bindingsWarning, bindingsError, bindingsInvalid, bindingsDropped, bindingsSessions } = state
 
       // t26: отображаемые имена/инструкции встроенных пресетов при ru-UI.
       // Объявлено в самом начале: сводки группы и тосты выше по коду уже используют
@@ -12440,6 +12679,8 @@ window.__ModuleLoader__.load({
               checked: requireToolConfirmation === true,
               onChange: (next) => void saveImmediate('requireToolConfirmation', next)
             }),
+            approvalPolicy === 'never' && e('div', { className: 'soul-status soul-field-warn' },
+              t('hint.toolConfirmDisabled')),
 
             // 输入框快捷开关的显示控制：属于「界面里出现什么」，与 Agent 工具同组
             // （都在描述本插件在会话界面的存在方式）。
@@ -12807,6 +13048,9 @@ window.__ModuleLoader__.load({
 ${t('personas.saveExcludes')}`
               }, '?')
             ),
+            // 未保存草稿预警：保存预设后整份表单会回退到已保存配置，
+            // 「关于你」里正在敲的字不会进预设、也不会留在表单里（会丢东西，必须说在前面）。
+            dirty && e('div', { className: 'soul-field-warn' }, t('personas.saveDraftWarn')),
             e('div', { className: 'soul-field' },
               e('label', { htmlFor: 'soul-new-persona-name' }, t('personas.saveNameLabel')),
               e('input', {
@@ -12956,7 +13200,7 @@ ${t('personas.saveExcludes')}`
               }, t('button.cancel')),
               e(ui.Button, {
                 variant: 'outline',
-                className: 'soul-button-danger',
+                className: 'soul-button-danger soul-button-danger-armed',
                 disabled: saving,
                 onClick: () => { setShowResetConfirm(false); void handleReset() }
               }, t('reset.confirmButton'))
@@ -13305,6 +13549,8 @@ ${t('personas.saveExcludes')}`
           if (!controller.canRefresh()) return
           void controller.loadConfig()
           void controller.loadPersonas()
+          void controller.loadProposal()
+          void controller.loadApprovalPolicy()
         }
         refresh()
         window.addEventListener('focus', refresh)

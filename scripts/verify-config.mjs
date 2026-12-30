@@ -61,7 +61,7 @@ import { assertCount, skipNote } from './lib/skip-report.mjs'
 // 注意：本脚本没有环境相关的跳过分支（只读仓库内的文件与纯函数，不依赖浏览器 / DSH /
 // 平台能力），所以链里的 `--strict` 对它是空操作 —— 这是**事实描述**，不是缺陷。
 // 它的数字由这里的 assertCount 守住；需要 --strict 的是那些有跳过能力的脚本。
-const EXPECTED_ASSERTIONS = 193
+const EXPECTED_ASSERTIONS = 194
 
 // 契约侧对「特质 / 人格维度」的预期集合：新增一个特质时只需改这里，
 // 下面 7 处集合断言全部由它派生；另有一条独立断言把这份预期与
@@ -1317,7 +1317,7 @@ check('客户端为内置预设提供四语文案键', () => {
   }
 })
 
-check('「人设变更需确认」提示如实描述审批面板与完全权限下的建议', () => {
+check('「人设变更需确认」提示如实描述审批面板与内联提议', () => {
   // 该提示曾经过时：主路径已从「/soul confirm 文本确认」改为**宿主审批面板**
   // （composer takeover，Enter 允许 / Esc 拒绝），文案却仍只说文本流程。
   //
@@ -1330,17 +1330,19 @@ check('「人设变更需确认」提示如实描述审批面板与完全权限�
   // 其余语言的译文由 verify-client 的键集 / 占位符门禁兜住，不在这里重复判断语义。
   assert.equal(all.length, clientDictLocales().length, `hint.toolConfirm 应在每门语言各一份，实际 ${all.length} 份`)
   const [zh, en] = all
-  // ① 审批面板
-  assert.match(zh, /审批面板/, '中文提示应说明主路径是审批面板（否则用户不知道会弹面板）')
-  assert.match(en, /approval panel/, '英文提示应说明主路径是审批面板')
-  // ② 退化路径
-  assert.match(zh, /\/soul confirm/, '中文提示应说明通道不可用时退化为 /soul confirm')
-  assert.match(en, /\/soul confirm/, '英文提示应说明退化路径')
-  assert.match(zh, /never/, '中文提示应点明触发退化的策略（never）')
-  assert.match(en, /never/, '英文提示应点明触发退化的策略（never）')
-  // ③ 完全权限下的建议
-  assert.match(zh, /建议关闭/, '中文提示应给出「完全权限下建议关闭」的建议')
-  assert.match(en, /turning this switch off is recommended/, '英文提示应给出同样的建议')
+  // ① 主路径是宿主审批
+  assert.match(zh, /审批/, '中文提示应说明主路径是宿主审批')
+  assert.match(en, /approval/, '英文提示应说明主路径是宿主审批')
+  // ② 退化路径是可点的内联提议，不再让用户手敲命令或自己关开关
+  assert.match(zh, /待确认提议/, '中文提示应说明通道不可用时会给出内联待确认提议')
+  assert.match(en, /inline proposal/, '英文提示应说明内联提议')
+  assert.match(zh, /确认前不会生效/, '中文提示应说明确认前不会生效')
+  assert.match(en, /only after you confirm/, '英文提示应说明确认前不会生效')
+  assert.doesNotMatch(zh, /\/soul confirm/, '提示不应再要求用户手敲命令')
+  assert.doesNotMatch(en, /\/soul confirm/, '提示不应再要求用户手敲命令')
+  assert.match(clientSource, /approvalPolicy === 'never' &&[\s\S]{0,120}t\('hint\.toolConfirmDisabled'\)/,
+    '审批通道被禁用时应在开关下方就地说明')
+  assert.match(indexSource, /approvalPolicy: \(\(\) =>/, '状态接口应回报全局审批策略')
   // 长度上限：tooltip 是向上弹出的浮层，过长会盖住大半个分组。
   // 实测（chrome 渲染）：124 字 ≈ 108px 高。这里按字符数设一条粗粒度上限，
   // 防止后续追加内容把浮层撑到不可用。
@@ -3344,7 +3346,7 @@ check('set_persona 接入宿主原生审批（三态 + 文本退化）', () => {
     '审批链路异常应退化为文本流程，而不是让变更失败'
   )
   // ⑦ 退化路径必须保留 /soul confirm 提议（纯 TUI / 无 Web UI 场景唯一的确认途径）
-  assert.match(indexCode, /pendingPersonaProposal = \{ patch: proposalChanges/, '退化时必须保留 /soul confirm 提议')
+  assert.match(indexCode, /pendingPersonaProposal = \{\s*patch: proposalChanges/, '退化时必须保留待确认提议（含 before 供界面显示 diff）')
   // ⑧ 拒绝与退化都要有对应文案，且中英各一份
   assert.match(indexCode, /return \{ ok: false, message: T0\.toolRejected \}/, 'rejected 应返回失败并说明原因')
   assert.equal((indexCode.match(/toolRejected:/g) || []).length, 2, 'toolRejected 文案应中英各一份')
@@ -3900,6 +3902,18 @@ check('变更记录分组：字段标签覆盖全部审计字段，且只渲染�
     '工作区卡片名称应加粗加大，与路径/状态等正文区分')
   assert.match(clientCode, /\.soul-detail-history-tools\{margin-left:auto;display:flex/,
     '保留条数与清空记录应组成标题行右侧的 flex 工具组')
+})
+
+check('待确认提议：斜杠命令与界面按钮共用同一条确认/拒绝路径', () => {
+  assert.match(indexSource, /path: '\/api\/soul\/proposal'/, '应提供只读提议查询路由')
+  assert.match(indexSource, /path: '\/api\/soul\/proposal\/confirm'/, '应提供确认路由')
+  assert.match(indexSource, /path: '\/api\/soul\/proposal\/reject'/, '应提供拒绝路由')
+  assert.equal((indexCode.match(/confirmPendingProposal\(ctx\)/g) || []).length, 3,
+    '定义 + 斜杠命令 + HTTP 确认必须共用同一函数（审计来源与注入一致）')
+  assert.equal((indexCode.match(/rejectPendingProposal\(\)/g) || []).length, 3,
+    '定义 + 斜杠命令 + HTTP 拒绝必须共用同一函数')
+  assert.match(clientCode, /void controller\.loadProposal\(\)/, '全局刷新应顺带刷新待确认提议')
+  assert.match(clientCode, /data-soul-proposal/, '提议卡应在输入框上方就地渲染，不要求手敲命令')
 })
 
 check('变更记录筛选与导出：列表和导出共用白名单筛选，枚举与客户端一致', () => {

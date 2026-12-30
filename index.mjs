@@ -2297,6 +2297,76 @@ function registerRoutes(ctx) {
       }
     })
 
+    // 待确认人设提议：Agent 走了文本流程（审批通道不可用/被禁用）时，
+    // 这里把它暴露给界面，让用户点「允许一次 / 拒绝」而不用手敲斜杠命令。
+    wsCtx.webServer.register({
+      kind: 'exact',
+      path: '/api/soul/proposal',
+      handler: async (req, res) => {
+        if (req.method !== 'GET') {
+          res.writeHead(405, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }))
+          return
+        }
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ ok: true, proposal: pendingPersonaProposal }))
+      }
+    })
+    wsCtx.webServer.register({
+      kind: 'exact',
+      path: '/api/soul/proposal/confirm',
+      handler: async (req, res) => {
+        if (req.method !== 'POST') {
+          res.writeHead(405, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }))
+          return
+        }
+        const parsed = await readJsonBody(req)
+        if (!parsed.ok) {
+          res.writeHead(parsed.status, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: parsed.error }))
+          return
+        }
+        try {
+          const applied = await confirmPendingProposal(ctx)
+          if (!applied) {
+            res.writeHead(404, { 'content-type': 'application/json' })
+            res.end(JSON.stringify({ ok: false, error: '当前没有待确认的人设变更' }))
+            return
+          }
+          res.writeHead(200, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ ok: true, config: applied.config, changed: applied.changed }))
+        } catch (err) {
+          res.writeHead(500, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: String(err.message || err) }))
+        }
+      }
+    })
+    wsCtx.webServer.register({
+      kind: 'exact',
+      path: '/api/soul/proposal/reject',
+      handler: async (req, res) => {
+        if (req.method !== 'POST') {
+          res.writeHead(405, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }))
+          return
+        }
+        const parsed = await readJsonBody(req)
+        if (!parsed.ok) {
+          res.writeHead(parsed.status, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: parsed.error }))
+          return
+        }
+        if (!rejectPendingProposal()) {
+          res.writeHead(404, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: '当前没有待确认的人设变更' }))
+          return
+        }
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ ok: true }))
+      }
+    })
+
     // 生效链路诊断：两条通道（system prompt section / 活动会话注入）的当前状态。
     // 设置页与 /soul show 之外，这是给「改了配置不生效」提供的第三个、也是脚本化的观察点。
     wsCtx.webServer.register({
@@ -2350,7 +2420,16 @@ function registerRoutes(ctx) {
               },
               injection
             },
-            deliveryWarning: deliveryProblemText(config)
+            deliveryWarning: deliveryProblemText(config),
+            // 全局审批策略：UI 据此说明「为何没有审批面板」，不把诊断甩给用户
+            approvalPolicy: (() => {
+              try {
+                const approval = ctx.get('approval')
+                return approval && approval.config && approval.config.policy === 'never' ? 'never' : 'ask'
+              } catch {
+                return 'ask'
+              }
+            })()
           })
         } catch (err) {
           send(500, { ok: false, error: String(err.message || err) })
@@ -2366,6 +2445,26 @@ function registerRoutes(ctx) {
 
 // 待确认的人设变更提议（set_persona 确认模式；进程内短生命周期，不做持久化）
 let pendingPersonaProposal = null
+
+// 待确认提议的确认/拒绝：斜杠命令与客户端按钮共用同一条路径，
+// 保证「点按钮」与「敲命令」的审计来源、提示词刷新与注入完全一致。
+async function confirmPendingProposal(ctx) {
+  if (!pendingPersonaProposal) return null
+  const proposal = pendingPersonaProposal
+  pendingPersonaProposal = null
+  const { config: updated, changed, promptChanged } = await commitConfig(
+    c => ({ ...c, ...proposal.patch }),
+    { source: 'command', action: 'confirm' }
+  )
+  if (promptChanged.length > 0) refreshPromptAndInject(ctx, updated)
+  return { proposal, config: updated, changed, promptChanged }
+}
+
+function rejectPendingProposal() {
+  if (!pendingPersonaProposal) return false
+  pendingPersonaProposal = null
+  return true
+}
 
 // 从配置中提取人设快照（作为预设保存的内容）。
 //
@@ -2982,6 +3081,9 @@ function registerHistoryRoutes(ctx) {
             maxEntries = undefined
           }
           const payload = toHistoryResponse(read, lastHistoryFailure, maxEntries)
+          // 筛选前的总条数：界面在筛选态要说清「筛选结果 N 条 · 共 M 条」，
+          // 否则「清空记录」很容易被误当成只清当前筛选出的那几条。
+          const total = payload.entries.length
           // 只读筛选（?source= / ?action=）在 limit 之前应用，且不动 max / warning。
           payload.entries = filterHistoryEntries(payload.entries, parseHistoryFilter(req.url))
           // ?limit= 只影响本次返回的条数，**不动 max** —— max 是容量上限（压实后保多少条），
@@ -2990,7 +3092,7 @@ function registerHistoryRoutes(ctx) {
           if (limit !== null && payload.entries.length > limit) {
             payload.entries = payload.entries.slice(0, limit)
           }
-          send(res, 200, { ok: true, ...payload })
+          send(res, 200, { ok: true, total, ...payload })
         } catch (err) {
           send(res, 500, { ok: false, error: String(err.message || err) })
         }
@@ -5376,18 +5478,15 @@ function registerCommands(ctx) {
           }
 
           if (first === 'confirm') {
-            if (!pendingPersonaProposal) return { kind: 'error', text: t.noPending }
-            const proposal = pendingPersonaProposal
-            pendingPersonaProposal = null
-            const { config: updated, changed, promptChanged } = await commitConfig(c => ({ ...c, ...proposal.patch }), { source: 'command', action: 'confirm' })
-            if (promptChanged.length > 0) refreshPromptAndInject(ctx, updated)
-            const detail = Object.keys(proposal.patch).map((key) => `${key}=${JSON.stringify(proposal.patch[key])}`).join(', ')
+            const applied = await confirmPendingProposal(ctx)
+            if (!applied) return { kind: 'error', text: t.noPending }
+            const detail = Object.keys(applied.proposal.patch)
+              .map((key) => `${key}=${JSON.stringify(applied.proposal.patch[key])}`).join(', ')
             return { kind: 'success', text: t.confirmDone(detail) }
           }
 
           if (first === 'reject') {
-            if (!pendingPersonaProposal) return { kind: 'error', text: t.noPending }
-            pendingPersonaProposal = null
+            if (!rejectPendingProposal()) return { kind: 'error', text: t.noPending }
             return { kind: 'success', text: t.rejectDone }
           }
 
@@ -5843,7 +5942,11 @@ function registerTools(ctx) {
                 return { ok: false, message: T0.toolRejected }
               }
               if (verdict === 'unavailable' || verdict === 'policy-disabled') {
-                pendingPersonaProposal = { patch: proposalChanges, proposedAt: new Date().toISOString() }
+                pendingPersonaProposal = {
+                  patch: proposalChanges,
+                  before: Object.fromEntries(pendingKeys.map((key) => [key, snapshot[key]])),
+                  proposedAt: new Date().toISOString()
+                }
                 const detail = pendingKeys.map((key) => `${key}=${JSON.stringify(patch[key])}`).join(', ')
                 // 通道被禁用时补一句准确说明：否则用户会以为是面板出了问题，
                 // 或误以为是自己拒绝了（此前的错误措辞正是这么来的）。
