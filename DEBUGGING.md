@@ -222,7 +222,7 @@ curl.exe -s "http://127.0.0.1:3080/plugins/soul/client.js" | Select-String "soul
 | 侧栏可见性 | `verify-sidebar-visibility` | 16 | 否 |
 | 客户端行为 | `verify-client` | 139 | 否 |
 | 端到端（提示词双通道、变更记录、工作区绑定与三级作用域真挂载） | `verify-e2e-prompt` | 155 | 不整脚本跳过；建不了 junction / symlink 时 W11–W13 合并按 `skipNote` 少跑 1 项 |
-| 预设包导入导出 | `verify-transfer` | 9 | 否 |
+| 预设包导入导出 | `verify-transfer` | 12 | 否 |
 | 宿主实现 | `verify-live-prompt` | 20 | 定位不到 DSH 时整脚本跳过 |
 | 版本兼容 | `verify-compat` | 10（声明数；未执行项按 `skipNote` 从声明数里下修后对账） | 定位不到 DSH 时整脚本跳过 |
 | 插画工具 | `verify-art` | 14 | 否 |

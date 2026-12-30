@@ -166,7 +166,7 @@ import {
 } from './lib/subagent-scope.mjs'
 import {
   findDuplicatePersonas, isBuiltinPersona, builtinPersonaNames, mergePersonas, personaMatches, resolvePersona, declaredPersonaKeys } from './lib/personas.mjs'
-import { applyImportToConfig, exportPayload, validateImportPayload } from './lib/export-import.mjs'
+import { MAX_EXPORT_BYTES, applyImportToConfig, exportPayload, validateImportPayload } from './lib/export-import.mjs'
 import { configWriteRefusal, describeConfigFailure, moveAsideConfigFile, readConfigFile, writeConfigFile } from './lib/store.mjs'
 import {
   buildHistoryEntry,
@@ -281,6 +281,28 @@ function resolveUserArt(name) {
     if (existsSync(file)) return { file, mime, user: true }
   }
   return null
+}
+
+// 落盘用户插画：先清掉同名其它扩展名（png 换成 jpg 时旧文件必须消失，
+// 否则 resolveUserArt 会按扩展名顺序先命中旧的那张）。上传与导入共用。
+function writeUserArt(name, buf, mime) {
+  const dir = soulArtDir()
+  mkdirSync(dir, { recursive: true })
+  const key = artKeyOf(name)
+  for (const ext of Object.values(USER_ART_EXT)) {
+    try { unlinkSync(join(dir, key + ext)) } catch { /* 不存在就算了 */ }
+  }
+  writeFileSync(join(dir, key + USER_ART_EXT[mime]), buf)
+}
+
+function removeUserArt(name) {
+  const dir = soulArtDir()
+  const key = artKeyOf(name)
+  let removed = false
+  for (const ext of Object.values(USER_ART_EXT)) {
+    try { unlinkSync(join(dir, key + ext)); removed = true } catch { /* 不存在就算了 */ }
+  }
+  return removed
 }
 
 // 解析某个内置人设的插画（返回文件名，或回退到占位图；都不可用返回 null）
@@ -2737,15 +2759,7 @@ function registerPersonaRoutes(ctx) {
               sendJson(400, { ok: false, error: '文件内容不是有效的 PNG / JPEG / WebP' })
               return
             }
-            const dir = soulArtDir()
-            mkdirSync(dir, { recursive: true })
-            const key = artKeyOf(presetName)
-            // 先清掉同名其它扩展名：png 换成 jpg 时旧文件必须消失，
-            // 否则 resolveUserArt 会按扩展名顺序先命中旧的那张。
-            for (const ext of Object.values(USER_ART_EXT)) {
-              try { unlinkSync(join(dir, key + ext)) } catch { /* 不存在就算了 */ }
-            }
-            writeFileSync(join(dir, key + USER_ART_EXT[mime]), buf)
+            writeUserArt(presetName, buf, mime)
             sendJson(200, {
               ok: true,
               // 带 v=：换图后客户端立刻重新请求，不吃浏览器缓存
@@ -2759,12 +2773,7 @@ function registerPersonaRoutes(ctx) {
             const g = csrfGuard(req)
             if (g) { sendJson(g[0], { ok: false, error: g[1].error }); return }
             if (name === '') { sendJson(400, { ok: false, error: '缺少预设名' }); return }
-            const dir = soulArtDir()
-            const key = artKeyOf(name)
-            let removed = false
-            for (const ext of Object.values(USER_ART_EXT)) {
-              try { unlinkSync(join(dir, key + ext)); removed = true } catch { /* 不存在就算了 */ }
-            }
+            const removed = removeUserArt(name)
             sendJson(200, { ok: true, removed })
             return
           }
@@ -2833,8 +2842,13 @@ function registerTransferRoutes(ctx) {
         }
         try {
           // 直接返回纯包（不带 ok 信封）：下载后即为可再次导入的预设包，
-          // 不把 HTTP 响应外壳混进用户保存的文件里。
-          send(res, 200, exportPayload(await loadConfig()))
+          // 不把 HTTP 响应外壳混进用户保存的文件里。顶层可选 art 携带用户为
+          // 自建预设上传的插画，换机 / 分享时不再丢图。
+          const artOf = (name) => {
+            const art = resolveUserArt(name)
+            return art ? { buf: readFileSync(art.file), mime: art.mime } : null
+          }
+          send(res, 200, exportPayload(await loadConfig(), artOf))
         } catch (err) {
           send(res, 500, { ok: false, error: String(err.message || err) })
         }
@@ -2850,7 +2864,7 @@ function registerTransferRoutes(ctx) {
           return
         }
         try {
-          const parsed = await readJsonBody(req)
+          const parsed = await readJsonBody(req, MAX_EXPORT_BYTES)
           if (!parsed.ok) {
             send(res, parsed.status, { ok: false, error: parsed.error })
             return
@@ -2870,11 +2884,25 @@ function registerTransferRoutes(ctx) {
             report = applyImportToConfig(current, verdict.payload)
             return report.config
           }, { source: 'web', action: 'import' })
+          // 插画只给本次新增的预设落盘；同名预设（冲突或内容相同）绝不覆盖用户现有插画。
+          // 写盘失败不回滚已提交的配置，但如实回报，方便用户重导。
+          const artErrors = {}
+          const art = verdict.payload && verdict.payload.art ? verdict.payload.art : {}
+          for (const name of report.added) {
+            const item = art[name]
+            if (!item) continue
+            try {
+              writeUserArt(name, item.buf, item.mime)
+            } catch (err) {
+              artErrors[name] = String(err.message || err)
+            }
+          }
           send(res, 200, {
             ok: true,
             added: report.added,
             conflicts: report.conflicts,
             unchanged: report.unchanged,
+            ...(Object.keys(artErrors).length > 0 ? { artErrors } : {}),
             entry,
             ...personaLibrary(updated)
           })
@@ -2956,12 +2984,14 @@ function registerHistoryRoutes(ctx) {
           }
 
           let plan = null
+          let targetEntry = null
           const { config: updated, changed, promptChanged, entry } = await commitConfig(async (current) => {
             // 记录必须在**队列内**读：放到队列外读会与并发写入形成窗口，规划建立在
             // 已被别人改过的配置上，指纹校验随后报出一个看起来像「数据损坏」的
             // diverged，把排查方向带偏。
             const read = await readHistoryFile(historyPath())
             if (read.error) throw httpError(500, read.error)
+            targetEntry = read.entries.find((item) => item.id === id) || null
             plan = planRollback(read.entries, current, id)
             if (!plan.ok) {
               if (plan.reason === 'missing') {
@@ -2990,6 +3020,17 @@ function registerHistoryRoutes(ctx) {
           // 仅影响 Agent 行为的字段变化才刷新提示词注入（与其余写路径同一门控）。
           // workspaces 不在 PROMPT_INPUT_FIELDS 里，但改绑会影响装配时的人设，必须单独算。
           if (promptChanged.length > 0 || changed.includes('workspaces')) refreshPromptAndInject(ctx, updated)
+
+          // 撤销导入时清掉随包落盘、且当前配置已不再引用的插画；
+          // 若同名预设后来被重建，则保留它的插画，不误伤。
+          if (targetEntry && targetEntry.action === 'import' && Array.isArray(targetEntry.personas?.added)) {
+            const library = updated.personas || {}
+            for (const name of targetEntry.personas.added) {
+              if (!Object.prototype.hasOwnProperty.call(library, name)) {
+                try { removeUserArt(name) } catch { /* 文件本来就不存在就算了 */ }
+              }
+            }
+          }
 
           send(res, 200, {
             ok: true,

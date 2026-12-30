@@ -8,15 +8,21 @@
 // 最怕的安静失败：导入悄悄改了活动配置或「关于你」、覆盖同名预设、
 // 或新增预设没进审计导致撤销不了 —— 断言全部打在这些地方。
 import assert from 'node:assert/strict'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { assertCount } from './lib/skip-report.mjs'
 import { EXPORT_VERSION, MAX_EXPORT_BYTES, applyImportToConfig, exportPayload, validateImportPayload } from '../lib/export-import.mjs'
 import { PERSONA_FIELDS } from '../lib/config.mjs'
+import { MAX_ART_BYTES, artKeyOf } from '../lib/persona-art.mjs'
 
-const EXPECTED_ASSERTIONS = 9
+const EXPECTED_ASSERTIONS = 12
+
+// 仅供测试的最小合法文件头：上传/导入按 magic bytes 判定，不解析像素内容。
+const pngBuf = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(16, 0x41)])
+const jpgBuf = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(16, 0x42)])
+const dataUrlOf = (buf, mime = 'image/png') => `data:${mime};base64,${buf.toString('base64')}`
 let passed = 0
 const check = async (name, fn) => {
   passed++
@@ -101,6 +107,44 @@ await check('严格校验不被归一化吞掉：坏条目/未知字段/前后�
   // 导出的预设若为空壳会被导出跳过，保证「导出 → 导入」自洽
   const empty = exportPayload({ personas: { 空预设: {} } })
   assert.deepEqual(empty.personas, {})
+})
+
+await check('导出包可选 art 携带自建预设插画，坏图 / 内置 / 无插画不进包', () => {
+  const config = {
+    personas: {
+      '有图预设': { style: 'efficient' },
+      '坏图预设': { style: 'casual' },
+      '无图预设': { style: 'roast' },
+      '极简主义者': { style: 'efficient' }
+    }
+  }
+  assert.equal('art' in exportPayload(config), false, '无 artOf 时不出现 art 键，兼容旧包')
+  const artOf = (name) => {
+    if (name === '有图预设') return { buf: pngBuf, mime: 'image/png' }
+    if (name === '坏图预设') return { buf: Buffer.from('not-an-image'), mime: 'image/png' }
+    if (name === '极简主义者') return { buf: jpgBuf, mime: 'image/jpeg' }
+    return null
+  }
+  const payload = exportPayload(config, artOf)
+  assert.deepEqual(Object.keys(payload).sort(), ['art', 'exportedAt', 'personas', 'version'])
+  assert.deepEqual(Object.keys(payload.art), ['有图预设'])
+  assert.equal(payload.art['有图预设'], dataUrlOf(pngBuf))
+  assert.equal(payload.art['极简主义者'], undefined)
+})
+
+await check('导入包插画严格校验：合法通过，伪装 MIME / 坏 base64 / 孤立插画 / 超限整单拒绝', () => {
+  const wrap = (art) => ({ version: EXPORT_VERSION, personas: { A: { style: 'casual' } }, art })
+  const good = validateImportPayload(wrap({ A: dataUrlOf(pngBuf) }))
+  assert.equal(good.ok, true)
+  assert.equal(good.payload.art.A.mime, 'image/png')
+  assert.deepEqual(good.payload.art.A.buf, pngBuf)
+  assert.equal(validateImportPayload(wrap({ A: dataUrlOf(jpgBuf, 'image/png') })).ok, false, '声明与文件头不符')
+  assert.equal(validateImportPayload(wrap({ A: 'data:image/png;base64,!!!' })).ok, false)
+  assert.equal(validateImportPayload(wrap({ A: `data:image/svg+xml;base64,${pngBuf.toString('base64')}` })).ok, false)
+  assert.equal(validateImportPayload(wrap({ A: dataUrlOf(Buffer.alloc(MAX_ART_BYTES + 1, 0x41)) })).ok, false)
+  assert.equal(validateImportPayload(wrap({ 不在包内: dataUrlOf(pngBuf) })).ok, false)
+  assert.equal(validateImportPayload(wrap('not-an-object')).ok, false)
+  assert.equal(validateImportPayload({ version: EXPORT_VERSION, personas: { A: { style: 'casual' } } }).ok, true, '旧包没有 art 仍合法')
 })
 
 await check('合并导入：只新增、不覆盖同名、不动活动配置，且幂等', () => {
@@ -253,6 +297,44 @@ await check('非法导入包整单拒绝（400）且不改动磁盘配置', asyn
   assert.equal(res.status, 400)
   assert.ok(res.body.errors['personas.坏包'])
   assert.equal(readFileSync(join(dshHome, 'soul-config.json'), 'utf8'), before)
+})
+
+await check('HTTP 闭环：插画随包导出 → 导入落盘 → 撤销导入清掉，且不覆盖同名插画', async () => {
+  const artDir = join(dshHome, 'soul-art')
+  const artPath = (name, ext = '.png') => join(artDir, artKeyOf(name) + ext)
+  const upload = await call('/api/soul/persona-art', { name: '带图预设', dataUrl: dataUrlOf(pngBuf) })
+  assert.equal(upload.status, 200)
+  assert.equal((await call('/api/soul/personas/save', { name: '带图预设', draft: { style: 'efficient' } })).status, 200)
+
+  const exported = await call('/api/soul/export', null, 'GET')
+  assert.equal(exported.status, 200)
+  assert.equal(exported.body.art['带图预设'], dataUrlOf(pngBuf))
+  assert.equal(exported.body.art['迁移预设'], undefined, '无插画的预设不进 art')
+  assert.equal(exported.body.art['包内预设'], undefined, '无插画的预设不进 art')
+
+  // 删预设 + 清插画，模拟换机后的空环境
+  assert.equal((await call('/api/soul/personas/delete', { name: '带图预设' })).status, 200)
+  rmSync(artPath('带图预设'), { force: true })
+  assert.equal(existsSync(artPath('带图预设')), false)
+
+  const imported = await call('/api/soul/import', exported.body)
+  assert.equal(imported.status, 200)
+  assert.ok(imported.body.added.includes('带图预设'), '导入应新增带图预设')
+  assert.equal(readFileSync(artPath('带图预设')).equals(pngBuf), true, '导入应把插画落盘')
+
+  // 同名预设的内容或插画都不应被重复导入覆盖
+  assert.equal((await call('/api/soul/persona-art', { name: '带图预设', dataUrl: dataUrlOf(jpgBuf, 'image/jpeg') })).status, 200)
+  const again = await call('/api/soul/import', exported.body)
+  assert.ok(again.body.unchanged.includes('带图预设'), '重复导入应识别为内容相同')
+  assert.equal(readFileSync(artPath('带图预设', '.jpg')).equals(jpgBuf), true, '重复导入不得覆盖现有插画')
+
+  // 撤销导入应把随包落盘、且已无预设引用的插画一并清掉
+  const history = await call('/api/soul/history', null, 'GET')
+  const entry = history.body.entries.find((e) => e.action === 'import' && e.personas?.added?.includes('带图预设'))
+  assert.ok(entry, '找不到导入记录')
+  assert.equal((await call('/api/soul/history/rollback', { id: entry.id })).status, 200)
+  assert.equal(existsSync(artPath('带图预设', '.jpg')), false)
+  assert.equal(existsSync(artPath('带图预设', '.png')), false)
 })
 
 console.log('\n全部通过：' + passed + ' 项检查')
