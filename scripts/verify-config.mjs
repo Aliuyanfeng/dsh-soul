@@ -61,7 +61,7 @@ import { assertCount, skipNote } from './lib/skip-report.mjs'
 // 注意：本脚本没有环境相关的跳过分支（只读仓库内的文件与纯函数，不依赖浏览器 / DSH /
 // 平台能力），所以链里的 `--strict` 对它是空操作 —— 这是**事实描述**，不是缺陷。
 // 它的数字由这里的 assertCount 守住；需要 --strict 的是那些有跳过能力的脚本。
-const EXPECTED_ASSERTIONS = 194
+const EXPECTED_ASSERTIONS = 195
 
 // 契约侧对「特质 / 人格维度」的预期集合：新增一个特质时只需改这里，
 // 下面 7 处集合断言全部由它派生；另有一条独立断言把这份预期与
@@ -3932,6 +3932,24 @@ check('变更记录筛选与导出：列表和导出共用白名单筛选，枚�
   const clientActions = literalOf('const HISTORY_ACTIONS = ')
   assert.deepEqual(clientSources, HISTORY_SOURCES, '客户端来源枚举必须与服务端一致')
   assert.deepEqual(clientActions, HISTORY_ACTIONS, '客户端动作枚举必须与服务端一致')
+})
+
+check('按需出现：筛选选项由服务端 facets 收敛、总览已打开时隐藏入口、会话清理共用状态机', () => {
+  // facets 在筛选前从全量条目推导，筛选中也能直接切到其它来源/动作
+  assert.match(indexSource, /const facets = \{[\s\S]{0,240}payload\.entries\.map\(\(entry\) => entry\.source\)/,
+    '服务端应从筛选前的全量条目推导来源 facets')
+  assert.match(indexSource, /payload\.entries\.map\(\(entry\) => entry\.action\)/, '服务端应推导动作 facets')
+  assert.match(indexSource, /send\(res, 200, \{ ok: true, total, facets, \.\.\.payload \}\)/,
+    '只读列表应把 facets 与 total 一起回报')
+  assert.match(clientCode, /sourceOptions\.map\(\(source\)/, '来源下拉应从收敛后的选项渲染')
+  assert.match(clientCode, /actionOptions\.map\(\(action\)/, '动作下拉应从收敛后的选项渲染')
+  // 总览面板已打开时，详情页不再给「打开人设总览」入口
+  assert.match(clientCode, /function useOverviewOpen\(/, '应响应 layout 面板状态')
+  assert.match(clientCode, /if \(!isOwnPluginDetailPage\(subject\) \|\| overviewOpen\) return null/,
+    '总览已打开时应隐藏入口区块')
+  // 会话覆盖清理：详情页与总览共用同一套状态机
+  assert.equal((clientCode.match(/const gc = useSessionGc\(controller, t\)/g) || []).length, 2,
+    '详情页与总览必须共用 useSessionGc，不再各写一套扫描与二次确认')
 })
 
 // ---------- 工作区绑定（0.8.1-b）----------

@@ -226,6 +226,8 @@ window.__ModuleLoader__.load({
       history: null,
       // 筛选前的总条数（服务端只读列表回报），用于说明「筛选结果 N / 共 M 条」
       historyTotal: null,
+      // 筛选前全量条目里实际出现过的来源/动作，让下拉只列有记录可筛的选项
+      historyFacets: null,
       // Agent 工具走文本流程留下的待确认人设提议（null = 没有）。
       // 与审批面板缺席时的 /soul confirm 同源，给界面一个可点的入口。
       proposal: null,
@@ -842,6 +844,20 @@ window.__ModuleLoader__.load({
             const next = Array.isArray(payload.entries) ? payload.entries : []
             s.history = sameHistory(s.history, next) ? s.history : next
             s.historyTotal = Number.isFinite(payload.total) ? payload.total : next.length
+            const facets = payload.facets && typeof payload.facets === 'object' ? payload.facets : null
+            const nextFacets = facets
+              ? {
+                sources: Array.isArray(facets.sources) ? facets.sources : [],
+                actions: Array.isArray(facets.actions) ? facets.actions : []
+              }
+              : null
+            const prevFacets = s.historyFacets
+            const sameFacets = nextFacets === null
+              ? prevFacets === null
+              : prevFacets !== null
+                && prevFacets.sources.join(',') === nextFacets.sources.join(',')
+                && prevFacets.actions.join(',') === nextFacets.actions.join(',')
+            s.historyFacets = sameFacets ? prevFacets : nextFacets
             // warning 是「记录可能不完整」，不是失败：不写进 historyError，
             // 否则界面会把「只显示了最近 1000 条」报成红色错误。
             s.historyWarning = payload.warning ? String(payload.warning) : null
@@ -7119,7 +7135,7 @@ window.__ModuleLoader__.load({
       const onOwnDetailPage = isOwnPluginDetailPage(subject)
 
       const state = useSoulController((state) => state)
-      const { history, historyTotal, historyWarning, historyMax, historyError, historyMaxEntries, historyFilter } = state
+      const { history, historyTotal, historyFacets, historyWarning, historyMax, historyError, historyMaxEntries, historyFilter } = state
 
       // 结果提示：与设置页同款双轨 —— 成功绿字（role=status）、失败红字（role=alert），
       // 失败压过成功。独立于 pendingUndo/pendingClear（那两个有 5s 超时）。
@@ -7300,6 +7316,14 @@ window.__ModuleLoader__.load({
       // —— 渲染辅助（与 0.8.0-d 同源，搬成组件内局部函数）——
       const filterActive = Boolean(historyFilter && (historyFilter.source !== 'all' || historyFilter.action !== 'all'))
       const totalCount = Number.isFinite(historyTotal) ? historyTotal : (Array.isArray(history) ? history.length : 0)
+      // 下拉只列当前记录里真实出现过的来源/动作；当前选中值即使已被筛成 0 条也保留，
+      // 否则控件会显示空白、让人不知道自己正筛着什么。
+      const sourceOptions = HISTORY_SOURCES.filter((source) => !historyFacets
+        || historyFacets.sources.includes(source)
+        || (historyFilter && historyFilter.source === source))
+      const actionOptions = HISTORY_ACTIONS.filter((action) => !historyFacets
+        || historyFacets.actions.includes(action)
+        || (historyFilter && historyFilter.action === action))
       const historySummary = historyError
         ? t('accordion.loadFailed')
         : (history === null
@@ -7492,7 +7516,7 @@ window.__ModuleLoader__.load({
                 value: (historyFilter && historyFilter.source) || 'all',
                 options: [
                   { value: 'all', label: t('history.filterAll') },
-                  ...HISTORY_SOURCES.map((source) => ({ value: source, label: t(`history.source.${source}`) }))
+                  ...sourceOptions.map((source) => ({ value: source, label: t(`history.source.${source}`) }))
                 ],
                 onChange: (next) => { setPendingClear(false); void controller.setHistoryFilter({ source: next }) }
               })
@@ -7504,7 +7528,7 @@ window.__ModuleLoader__.load({
                 value: (historyFilter && historyFilter.action) || 'all',
                 options: [
                   { value: 'all', label: t('history.filterAllActions') },
-                  ...HISTORY_ACTIONS.map((action) => ({ value: action, label: t(`history.action.${action}`) }))
+                  ...actionOptions.map((action) => ({ value: action, label: t(`history.action.${action}`) }))
                 ],
                 onChange: (next) => { setPendingClear(false); void controller.setHistoryFilter({ action: next }) }
               })
@@ -8438,10 +8462,43 @@ window.__ModuleLoader__.load({
     //
     // 只服务本插件的 bundle 详情页：宿主的 plugins.detail.section 槽位对所有插件
     // 详情页都渲染，必须用 subject.pkg.name 过滤，否则会在别人的详情页里冒出来。
+    // 总览面板是否已经在显示。拿不到 layout 时按「未打开」处理 —— 保留详情页入口，
+    // 不能因为读不到宿主状态就把唯一 reachable 的入口藏掉。
+    function useOverviewOpen() {
+      const read = () => {
+        const layout = layoutService.get()
+        if (!layout || !layout.panelInfo || typeof layout.panelInfo.getSnapshot !== 'function') return false
+        try {
+          const snapshot = layout.panelInfo.getSnapshot()
+          return Boolean(snapshot && snapshot.activePanelId === OVERVIEW_PANEL_ID)
+        } catch {
+          return false
+        }
+      }
+      const [open, setOpen] = React.useState(read)
+      React.useEffect(() => {
+        const sync = () => setOpen(read())
+        sync()
+        const offLayout = layoutService.subscribe(sync)
+        const service = layoutService.get()
+        let offStore = null
+        if (service && service.panelInfo && typeof service.panelInfo.subscribe === 'function') {
+          try { offStore = service.panelInfo.subscribe(sync) } catch { offStore = null }
+        }
+        return () => {
+          offLayout()
+          if (offStore) offStore()
+        }
+      }, [])
+      return open
+    }
+
     function SoulOverviewEntry(props) {
       const t = typeof props.t === 'function' ? props.t : FALLBACK_T
       const subject = props.subject || null
-      if (!isOwnPluginDetailPage(subject)) return null
+      const overviewOpen = useOverviewOpen()
+      // 面板已经打开时整块入口都不出现：此刻没用的控件不占位。
+      if (!isOwnPluginDetailPage(subject) || overviewOpen) return null
 
       return e('section', { className: 'soul-detail-overview', 'data-soul-overview-entry': 'true' },
         e('div', { className: 'soul-detail-overview-head' },
@@ -8461,27 +8518,27 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function SoulSessions(props) {
-      const { controller } = props
-      const t = typeof props.t === 'function' ? props.t : FALLBACK_T
-      const subject = props.subject || null
-      const onOwnDetailPage = isOwnPluginDetailPage(subject)
-
+    // 会话覆盖清理的共用状态机：插件详情页（SoulSessions）与总览（SoulOverview）
+    // 只保留各自的排版，扫描 / 两步确认 / 5s 自动解除 / 扫描不完整闸门全走这一处。
+    //
+    // 三条安全约束（缺一不可）：
+    //   ① 默认不扫描 —— 清理是运维动作，不该在打开页面时悄悄跑一遍；
+    //   ② 扫描不完整时 canApply 恒为 false —— 状态机那时对一切返回 keep，
+    //      「没看到」不等于「已删除」；
+    //   ③ 删除要两步：第一次点只预览并 arm，第二次点才发 apply:true。
+    function useSessionGc(controller, t) {
       const [plan, setPlan] = React.useState(null)
       const [error, setError] = React.useState(null)
       const [notice, setNotice] = React.useState(null)
       const [busy, setBusy] = React.useState(false)
-      // 已预览、待确认（null = 还没预览过）
-      const [armedCount, setArmedCount] = React.useState(null)
+      // null = 还没预览过；数字 = 已预览、等待二次确认的条数
+      const [armed, setArmed] = React.useState(null)
       // 与其余二次确认统一：5s 后自动解除，不让红色确认钮长期挂着等人误碰
       React.useEffect(() => {
-        if (armedCount === null) return undefined
-        const timer = setTimeout(() => setArmedCount(null), 5000)
+        if (armed === null) return undefined
+        const timer = setTimeout(() => setArmed(null), 5000)
         return () => clearTimeout(timer)
-      }, [armedCount])
-
-      // 渲染守卫：必须位于上面所有 hook 之后（见 SoulHistorySection 同一处注释）。
-      if (!onOwnDetailPage) return null
+      }, [armed])
 
       const scan = async () => {
         if (busy) return
@@ -8492,7 +8549,7 @@ window.__ModuleLoader__.load({
           const payload = await controller.scanSessionScopeGc()
           setPlan(payload)
           // 预览一次即 arm：按钮文案随之变成「确认清理 N 项？」
-          setArmedCount(Array.isArray(payload.collectable) ? payload.collectable.length : 0)
+          setArmed(Array.isArray(payload.collectable) ? payload.collectable.length : 0)
         } catch (err) {
           setPlan(null)
           setError(messageOf(err))
@@ -8504,14 +8561,13 @@ window.__ModuleLoader__.load({
       const apply = async () => {
         if (busy || plan === null) return
         // 第二次点击才真删；第一次只 arm（按钮文案已经说明了后果）
-        if (armedCount === null) { void scan(); return }
-        if (armedCount === 0) { void scan(); return }
+        if (armed === null || armed === 0) { void scan(); return }
         setBusy(true)
         setError(null)
         try {
           const payload = await controller.applySessionScopeGc()
           setPlan(payload)
-          setArmedCount(null)
+          setArmed(null)
           const removed = Array.isArray(payload.removed) ? payload.removed.length : 0
           setNotice(t('sessions.collected', { count: String(removed) }))
         } catch (err) {
@@ -8522,25 +8578,46 @@ window.__ModuleLoader__.load({
       }
 
       const collectable = plan && Array.isArray(plan.collectable) ? plan.collectable.length : 0
+      const complete = plan !== null && plan.scanComplete !== false
+      return {
+        plan, error, notice, busy, armed, collectable, complete,
+        // 真删按钮的三个条件缺一不可：已预览 + 有可回收项 + 本轮扫描完整
+        canApply: armed !== null && collectable > 0 && complete,
+        scan, apply
+      }
+    }
+
+    function SoulSessions(props) {
+      const { controller } = props
+      const t = typeof props.t === 'function' ? props.t : FALLBACK_T
+      const subject = props.subject || null
+      const onOwnDetailPage = isOwnPluginDetailPage(subject)
+
+      const gc = useSessionGc(controller, t)
+      const { plan, error, notice, busy, collectable, complete, canApply, scan, apply } = gc
+
+      // 渲染守卫：必须位于上面所有 hook 之后（见 SoulHistorySection 同一处注释）。
+      if (!onOwnDetailPage) return null
+
       const body = (() => {
         if (error !== null && plan === null) {
           return e('div', { className: 'soul-error' }, t('sessions.scanFailed', { reason: error }))
         }
         if (plan === null) {
-          // 还没点「预览」：不自动扫描。清理是运维动作，不该在打开详情页时悄悄跑一遍。
+          // 还没点「检查」：不自动扫描。清理是运维动作，不该在打开详情页时悄悄跑一遍。
           return e('div', { className: 'soul-status' }, t('sessions.previewHint'))
         }
         return e(Fragment, null,
           // 扫描不完整 → 明确说"没做判定"，并**隐藏清理按钮**（没有判定就没有可清理项）
-          plan.scanComplete === false
-            ? e('div', { className: 'soul-status' }, t('sessions.scanIncomplete'))
-            : e('div', { className: 'soul-status' },
+          complete
+            ? e('div', { className: 'soul-status' },
               t('sessions.summary', {
                 total: String(plan.total || 0),
                 markable: String((plan.markable || []).length),
                 collectable: String(collectable),
                 quarantine: String((plan.quarantine || []).length)
-              })),
+              }))
+            : e('div', { className: 'soul-status' }, t('sessions.scanIncomplete')),
           // 可回收清单：让用户在删之前看见具体是哪些
           collectable > 0 && e('div', { className: 'soul-field' },
             e('div', { className: 'soul-field-label' }, t('sessions.collect')),
@@ -8549,7 +8626,7 @@ window.__ModuleLoader__.load({
               className: 'soul-session-field'
             }, String(item.sessionId || item.file)))
           ),
-          plan.scanComplete !== false && collectable === 0 && e('div', { className: 'soul-status' }, t('sessions.nothing'))
+          complete && collectable === 0 && e('div', { className: 'soul-status' }, t('sessions.nothing'))
         )
       })()
 
@@ -8570,14 +8647,8 @@ window.__ModuleLoader__.load({
             className: 'soul-ws-action',
             disabled: busy,
             onClick: () => { void scan() }
-          }, busy ? t('sessions.scanning') : t('sessions.collect')),
-          // 真删按钮的三个条件缺一不可：
-          //   ① 预览过（armedCount !== null）；
-          //   ② 有可回收项；
-          //   ③ **本轮扫描完整** —— 扫描不完整时状态机对一切返回 keep，那时即便
-          //      列表里出现 collectable（服务端逻辑变更 / 数据异常），也不该给删除入口。
-          //      这是"缺证据时保留"在 UI 上的最后一道闸。
-          armedCount !== null && collectable > 0 && plan !== null && plan.scanComplete !== false && e('button', {
+          }, busy ? t('sessions.scanning') : (plan === null ? t('ov.gcCheck') : t('ov.gcRecheck'))),
+          canApply && e('button', {
             type: 'button',
             className: 'soul-ws-action soul-ws-action-armed',
             disabled: busy,
@@ -9666,58 +9737,12 @@ window.__ModuleLoader__.load({
       // 跳转失败要**说出来**，不能静默 —— 静默正是「点了没反应」的成因。
       const [openError, setOpenError] = React.useState(null)
       // ── 会话覆盖维护 ──
-      //
-      // 默认**不扫描**：清理是运维动作，不该在打开面板时悄悄跑一遍（会读全部
-      // sidecar 并比对磁盘会话清单）。与插件详情页的策略一致。
-      const [gcPlan, setGcPlan] = React.useState(null)
-      const [gcError, setGcError] = React.useState(null)
-      const [gcNotice, setGcNotice] = React.useState(null)
-      const [gcBusy, setGcBusy] = React.useState(false)
-      // null = 还没预览过；数字 = 已预览、等待二次确认的条数
-      const [gcArmed, setGcArmed] = React.useState(null)
-      // 与详情页会话清理、清空记录等二次确认统一：5s 自动解除
-      React.useEffect(() => {
-        if (gcArmed === null) return undefined
-        const timer = setTimeout(() => setGcArmed(null), 5000)
-        return () => clearTimeout(timer)
-      }, [gcArmed])
-
-      const scanGc = async () => {
-        if (gcBusy) return
-        setGcBusy(true)
-        setGcError(null)
-        setGcNotice(null)
-        try {
-          const payload = await controller.scanSessionScopeGc()
-          setGcPlan(payload)
-          // 预览即 arm：按钮文案随之变成「确认清理 N 项？」——第一次点击只是预览
-          setGcArmed(Array.isArray(payload.collectable) ? payload.collectable.length : 0)
-        } catch (err) {
-          setGcPlan(null)
-          setGcError(String((err && err.message) || err))
-        } finally {
-          setGcBusy(false)
-        }
-      }
-
-      // 删除不可逆：只有「已预览 + 有可回收项」才真删，否则再扫一次。
-      const applyGc = async () => {
-        if (gcBusy || gcPlan === null) return
-        if (gcArmed === null || gcArmed === 0) { void scanGc(); return }
-        setGcBusy(true)
-        setGcError(null)
-        try {
-          const payload = await controller.applySessionScopeGc()
-          setGcPlan(payload)
-          setGcArmed(null)
-          const removed = Array.isArray(payload.removed) ? payload.removed.length : 0
-          setGcNotice(t('sessions.collected', { count: String(removed) }))
-        } catch (err) {
-          setGcError(String((err && err.message) || err))
-        } finally {
-          setGcBusy(false)
-        }
-      }
+      // 与插件详情页共用同一套扫描 / 两步确认 / 5s 自动解除状态机（见 useSessionGc）。
+      const gc = useSessionGc(controller, t)
+      const {
+        plan: gcPlan, error: gcError, notice: gcNotice, busy: gcBusy,
+        collectable, complete, canApply, scan: scanGc, apply: applyGc
+      } = gc
 
       const [canOpenSession, setCanOpenSession] = React.useState(
         () => workspaceService.get() !== null
@@ -10400,11 +10425,6 @@ window.__ModuleLoader__.load({
        *   ③ 删除要两步：先预览，按钮变成「确认清理 N 项？」后才真删。
        */
       const renderMaintenance = () => {
-        const collectable = gcPlan && Array.isArray(gcPlan.collectable) ? gcPlan.collectable.length : 0
-        const complete = gcPlan !== null && gcPlan.scanComplete !== false
-        // 真删按钮的三个条件
-        const canApply = gcArmed !== null && collectable > 0 && complete
-
         const gcBody = (() => {
           if (gcError !== null && gcPlan === null) {
             return e('p', { className: 'soul-ov-gc-note soul-ov-gc-error', role: 'alert' },

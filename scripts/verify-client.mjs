@@ -27,7 +27,7 @@ import { findHookOrderViolations } from './lib/hook-order.mjs'
 
 // 基线运行应跑出的断言数。本脚本没有环境相关跳过（客户端源码与 Node 都在），
 // 所以链里的 `--strict` 对它无额外语义；数字由下面的 assertCount 守住。
-const EXPECTED_ASSERTIONS = 145
+const EXPECTED_ASSERTIONS = 147
 
 // 内置的界面语言词典（按书写顺序）。这是加语言时唯一需要手改的清单：
 // 少写一门，C134 就不会检查它；多写一门而没有对应词典，C134 会直接报「找不到词典」。
@@ -471,6 +471,7 @@ function loadClient(routes, options = {}) {
   // 返回的是一个可 unload 的 fiber；这里只记录已触发次数与卸载函数。
   captured.injected = []
   captured.uiWorkspaceAbsent = options.uiWorkspace === null
+  const injectServices = options.injectServices || {}
   let localeSnapshot = { active: options.locale || 'en' }
   const localeListeners = new Set()
   captured.setLocale = (active) => {
@@ -485,7 +486,11 @@ function loadClient(routes, options = {}) {
     inject: (deps, cb) => {
       captured.injected.push({ deps, cb })
       const requested = Array.isArray(deps) ? deps : Object.keys(deps || {})
-      if (!requested.includes('uiWorkspace')) return
+      if (!requested.includes('uiWorkspace')) {
+        const provided = requested.filter((name) => Object.prototype.hasOwnProperty.call(injectServices, name))
+        if (provided.length > 0) cb(Object.fromEntries(provided.map((name) => [name, injectServices[name]])))
+        return
+      }
       if (captured.uiWorkspaceAbsent) return
       cb({
         uiWorkspace: captured.uiWorkspace,
@@ -3657,6 +3662,75 @@ await check('C20 点叠层侧边卡只翻页、不翻面（整面点击必须限
     assert.equal(findAllByClass(detail, 'soul-history-clear').length, 0, '没有记录时不应出现清空')
     assert.ok(soulSelect(detail, 'soul-historyMaxEntries'), '保留条数在空态仍应可改')
   })
+
+  await check('C152 变更记录筛选下拉按实际出现过的来源/动作收敛，不摆 0 条选项', async () => {
+    const world = await boot()
+    const entries = [
+      historyEntry({ id: 'e-1', source: 'web', action: 'update' }),
+      historyEntry({ id: 'e-2', source: 'tool', action: 'setPersona' }),
+      historyEntry({ id: 'e-3', source: 'web', action: 'import', personas: { added: ['迁移A'], updated: [], removed: [] } })
+    ]
+    const facets = {
+      sources: [...new Set(entries.map((e) => e.source))],
+      actions: [...new Set(entries.map((e) => e.action))]
+    }
+    world.routes['/api/soul/history'] = (call) => {
+      const q = new URLSearchParams(call.search || '')
+      const source = q.get('source')
+      const action = q.get('action')
+      return {
+        ok: true, total: entries.length, facets, max: 200, warning: null,
+        entries: entries.filter((e) => (!source || e.source === source) && (!action || e.action === action))
+      }
+    }
+    let detail = await renderDetailSettled(world)
+    assert.deepEqual(soulSelect(detail, 'soul-history-filter').options.map((o) => o.value),
+      ['all', 'web', 'tool'], '来源下拉只列实际出现过的来源')
+    assert.deepEqual(soulSelect(detail, 'soul-history-filter-action').options.map((o) => o.value),
+      ['all', 'setPersona', 'import', 'update'], '动作下拉只列实际出现过的动作')
+    // facets 来自筛选前的全量条目：筛掉一半后仍能直接切去另一个来源
+    await soulSelect(detail, 'soul-history-filter').choose('web')
+    detail = await renderDetailSettled(world)
+    assert.deepEqual(soulSelect(detail, 'soul-history-filter').options.map((o) => o.value),
+      ['all', 'web', 'tool'], '筛选中仍保留其它可切来源，不必先清除筛选')
+  })
+
+  await check('C153 总览面板已打开时，详情页不再给「打开人设总览」入口', async () => {
+    const listeners = new Set()
+    let active = 'soul-persona-panel'
+    const layout = {
+      panelInfo: {
+        getSnapshot: () => ({ activePanelId: active }),
+        subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
+      },
+      selectPanel: (id) => {
+        active = id
+        for (const fn of [...listeners]) fn()
+      }
+    }
+    const world = await boot({}, null, { injectServices: { layout } })
+    const zh = world.dicts.zh
+    const slot = world.captured.sections.find((s) => s.options && s.options.name === 'plugins.detail.section'
+      && s.options.id === 'soul-detail-overview')
+    assert.ok(slot, '应注册 soul-detail-overview 入口区块')
+    const renderEntry = async () => {
+      const root = {
+        type: slot.component,
+        props: { ...slot.options.inject(), subject: { kind: 'bundle', pkg: { name: 'dsh-soul' } }, t: (k) => zh[k] ?? k }
+      }
+      await world.runtime.settle(root)
+      for (let i = 0; i < 6; i++) await new Promise((r) => drainTick(r))
+      return world.runtime.settle(root)
+    }
+    const entry = (tree) => findAll(tree, (n) => n.props && n.props['data-soul-overview-entry'] === 'true')
+    let detail = await renderEntry()
+    assert.equal(entry(detail).length, 0, '总览已打开时详情页不应再给「打开人设总览」入口')
+    active = 'other-panel'
+    for (const fn of [...listeners]) fn()
+    detail = await renderEntry()
+    assert.equal(entry(detail).length, 1, '总览关闭后应恢复入口')
+    assert.ok(textOf(entry(detail)[0]).includes(zh['action.openOverview']), '恢复的入口应带可点按钮')
+  })
 } finally {
   restoreTimers()
 }
@@ -5071,23 +5145,26 @@ function componentBody(text, name) {
     //      「没看到」不等于「已删除」；这是「缺证据时保留」在 UI 上的最后一道闸
     //   ③ 删除要**两步**：先预览，按钮变成「确认清理 N 项？」后才真删
     const body = componentBody(source, 'SoulOverview')
+    const hook = componentBody(source, 'useSessionGc')
     assert.ok(body !== '', '找不到 SoulOverview 组件体')
+    assert.ok(hook !== '', '找不到共用的会话覆盖清理状态机 useSessionGc')
+    assert.equal((source.match(/const gc = useSessionGc\(controller, t\)/g) || []).length, 2, '详情页与总览必须共用同一个状态机，不得各写一套')
 
     // ① 默认不扫描
-    assert.match(body, /const \[gcPlan, setGcPlan\] = React\.useState\(null\)/, '维护状态初始必须是 null（未扫描）')
+    assert.match(hook, /const \[plan, setPlan\] = React\.useState\(null\)/, '维护状态初始必须是 null（未扫描）')
     // 用精确形态断言：effect 回调体（不含嵌套 }）里不得出现扫描调用。
     // 原先写的是 /useEffect\\([\\s\\S]{0,400}scanSessionScopeGc/ —— 太宽，
     // 实测「挂载时自动扫描」的变体照样通过（因为更早的 useEffect 也在这个窗口里）。
-    assert.equal(/useEffect\(\(\) => \{[^}]*scanSessionScopeGc/.test(body), false, '不得在挂载时自动扫描（清理是运维动作）')
+    assert.equal(/useEffect\(\(\) => \{[^}]*scanSessionScopeGc/.test(hook), false, '不得在挂载时自动扫描（清理是运维动作）')
     assert.equal(/useEffect\(\(\) => \{[^}]*scanGc/.test(body), false, '不得在挂载时调用扫描函数')
 
     // ② dry-run 与真删走两个不同方法
-    assert.match(body, /controller\.scanSessionScopeGc\(\)/, '必须调用 dry-run 扫描')
-    assert.match(body, /controller\.applySessionScopeGc\(\)/, '必须调用真删方法')
+    assert.match(hook, /controller\.scanSessionScopeGc\(\)/, '必须调用 dry-run 扫描')
+    assert.match(hook, /controller\.applySessionScopeGc\(\)/, '必须调用真删方法')
 
     // ③ 真删按钮的三个条件缺一不可
-    assert.match(body, /const complete = gcPlan !== null && gcPlan\.scanComplete !== false/, '必须把「扫描完整」算成一个独立条件')
-    assert.match(body, /const canApply = gcArmed !== null && collectable > 0 && complete/, '真删必须同时满足：已预览 + 有可回收项 + 扫描完整')
+    assert.match(hook, /const complete = plan !== null && plan\.scanComplete !== false/, '必须把「扫描完整」算成一个独立条件')
+    assert.match(hook, /canApply: armed !== null && collectable > 0 && complete/, '真删必须同时满足：已预览 + 有可回收项 + 扫描完整')
 
     // ④ 扫描不完整时要显式说明，而不是静默显示 0
     assert.match(body, /t\('sessions\.scanIncomplete'\)/, '扫描不完整必须如实说明')
@@ -5099,7 +5176,7 @@ function componentBody(text, name) {
     assert.match(source, /\.soul-ov-gc-armed\{[^}]*state-error-primary/, 'armed 态必须用错误色（危险操作）')
 
     // ⑥ 删除后要有可见结果
-    assert.match(body, /t\('sessions\.collected'/, '清理后必须显示结果')
+    assert.match(hook, /t\('sessions\.collected'/, '清理后必须显示结果')
   })
 
   await check('C85 插件详情页的清理按钮：宿主 sm+outline，不得再是 26px', async () => {
@@ -7590,7 +7667,7 @@ assert.match(body, /setInterval\(refresh, 2000\)/, '必须有兜底轮询')
       )
     }
     // 所有二次确认态统一 5s 自动解除（清空记录、解绑、会话清理、总览清理、删除预设）
-    for (const setter of ['setPendingUnbind', 'setArmedCount', 'setGcArmed', 'setPendingDelete']) {
+    for (const setter of ['setPendingUnbind', 'setArmed', 'setPendingDelete']) {
       assert.match(
         source,
         new RegExp(`setTimeout\\(\\(\\) => ${setter}\\(null\\), 5000\\)`),

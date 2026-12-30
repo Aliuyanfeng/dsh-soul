@@ -3084,6 +3084,12 @@ function registerHistoryRoutes(ctx) {
           // 筛选前的总条数：界面在筛选态要说清「筛选结果 N 条 · 共 M 条」，
           // 否则「清空记录」很容易被误当成只清当前筛选出的那几条。
           const total = payload.entries.length
+          // 筛选下拉只列当前记录里真实出现过的来源/动作（+「全部」），不摆 0 条的枚举选项。
+          // 从筛选前的全量条目推导，这样切换筛选时仍能看到其它可选项。
+          const facets = {
+            sources: [...new Set(payload.entries.map((entry) => entry.source).filter(Boolean))],
+            actions: [...new Set(payload.entries.map((entry) => entry.action).filter(Boolean))]
+          }
           // 只读筛选（?source= / ?action=）在 limit 之前应用，且不动 max / warning。
           payload.entries = filterHistoryEntries(payload.entries, parseHistoryFilter(req.url))
           // ?limit= 只影响本次返回的条数，**不动 max** —— max 是容量上限（压实后保多少条），
@@ -3092,7 +3098,7 @@ function registerHistoryRoutes(ctx) {
           if (limit !== null && payload.entries.length > limit) {
             payload.entries = payload.entries.slice(0, limit)
           }
-          send(res, 200, { ok: true, total, ...payload })
+          send(res, 200, { ok: true, total, facets, ...payload })
         } catch (err) {
           send(res, 500, { ok: false, error: String(err.message || err) })
         }
